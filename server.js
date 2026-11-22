@@ -1500,18 +1500,23 @@ External repository linked to AI Second Brain.
                     console.warn('⚠️ [locales] Falha ao inspecionar/trocar documentos de idioma:', swapErr.message);
                 }
 
-                broadcastEvent('language-changed', { language: resolved, config: updated, swapResult });
-                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({
+                const payload = JSON.stringify({
                     success: true,
                     language: resolved,
                     config: updated,
                     swapResult,
-                    aiStatus: aiGateway.getStatus()
-                }));
+                    aiStatus: typeof aiGateway.getStatus === 'function' ? aiGateway.getStatus() : { isConfigured: false }
+                });
+                broadcastEvent('language-changed', { language: resolved, config: updated, swapResult });
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(payload);
             } catch (err) {
-                res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: err.message }));
+                if (!res.headersSent) {
+                    res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ error: err.message }));
+                } else {
+                    res.end();
+                }
             }
             return;
         }

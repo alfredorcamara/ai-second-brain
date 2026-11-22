@@ -209,6 +209,23 @@ function getConfig() {
 }
 
 /**
+ * Retorna um resumo leve do status atual do AI Gateway (sem expor segredos)
+ */
+function getStatus() {
+    const cfg = getConfig();
+    return {
+        isConfigured: !!cfg.configured,
+        configured: !!cfg.configured,
+        ready: !!cfg.configured,
+        hasKey: !!cfg.hasKey,
+        activeProvider: cfg.provider,
+        provider: cfg.provider,
+        providerName: cfg.providerName,
+        model: cfg.model
+    };
+}
+
+/**
  * Salva a nova configuração no .env local e atualiza process.env
  */
 function saveConfig({ provider, apiKey, model, baseUrl, maxTokens, temperature, cacheHours, maxRetries }) {
@@ -1130,6 +1147,7 @@ module.exports = {
     PROVIDERS,
     loadEnvFile,
     getConfig,
+    getStatus,
     saveConfig,
     testConnection,
     chatCompletion,
