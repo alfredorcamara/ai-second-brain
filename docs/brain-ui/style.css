@@ -17655,3 +17655,100 @@ body::-webkit-scrollbar-thumb:hover {
     font-size: 12.5px;
     color: #e2e8f0;
 }
+
+/* ============================================================
+   TOPBAR COMPACT & RESPONSIVE UTILITIES (Notebook-Friendly)
+   ============================================================ */
+.topbar-divider {
+    width: 1px;
+    height: 22px;
+    background: rgba(148, 163, 184, 0.22);
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+.topbar-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    box-sizing: border-box;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--border-color) !important;
+    background: none !important;
+    color: var(--text-secondary) !important;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+}
+.topbar-icon-btn:hover {
+    border-color: var(--border-hover) !important;
+    background: var(--bg-hover) !important;
+    color: var(--accent-tertiary) !important;
+}
+.topbar-icon-btn.vault-status.live {
+    border-color: rgba(16, 185, 129, 0.3) !important;
+    color: #34d399 !important;
+    background: rgba(16, 185, 129, 0.05) !important;
+}
+.topbar-icon-btn.vault-status.live:hover {
+    border-color: rgba(52, 211, 153, 0.55) !important;
+    background: rgba(16, 185, 129, 0.12) !important;
+    color: #6ee7b7 !important;
+}
+.topbar-icon-btn.vault-status.folder {
+    border-color: rgba(56, 189, 248, 0.32) !important;
+    color: #38bdf8 !important;
+    background: rgba(56, 189, 248, 0.06) !important;
+}
+.topbar-icon-btn.vault-status.online-demo {
+    border-color: rgba(168, 85, 247, 0.32) !important;
+    color: #c084fc !important;
+    background: rgba(168, 85, 247, 0.06) !important;
+}
+.topbar-icon-btn.vault-status.snapshot {
+    border-color: rgba(245, 158, 11, 0.32) !important;
+    color: #fbbf24 !important;
+    background: rgba(245, 158, 11, 0.06) !important;
+}
+.topbar-icon-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px !important;
+    height: 6px !important;
+    box-shadow: 0 0 0 1.5px var(--bg-primary, #0a0e1a);
+}
+.ai-pill-provider {
+    max-width: 175px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 1360px) {
+    #btnAskBrainTop .ask-kbd {
+        display: none;
+    }
+    .ai-pill-provider {
+        max-width: 135px;
+    }
+}
+@media (max-width: 1200px) {
+    .usage-mini-tok,
+    .usage-mini-sep {
+        display: none;
+    }
+    .ai-pill-provider {
+        max-width: 110px;
+    }
+}
+@media (max-width: 1060px) {
+    #btnAskBrainTop .ask-label-full {
+        display: none;
+    }
+    #btnAskBrainTop {
+        padding: 6px 10px;
+    }
+}

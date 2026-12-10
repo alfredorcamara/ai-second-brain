@@ -137,7 +137,7 @@
                     <button id="btnAskBrainTop" class="btn-ask-brain-trigger" onclick="openAskBrainModal()"
                         title="Pergunte ao Cérebro com IA (Ctrl+K)">
                         <span class="ask-spark">✨</span>
-                        <span>Pergunte ao Cérebro</span>
+                        <span class="ask-label-full">Pergunte ao Cérebro</span>
                         <span class="ask-kbd">Ctrl+K</span>
                     </button>
 
@@ -160,26 +160,33 @@
                     <button id="btnUsageMiniPill" class="usage-mini-pill" onclick="showUsageView()"
                         title="Painel de Consumo & Economia de IA (tokens, custos estimados e economia JEV/Cache)">
                         <span class="usage-mini-icon">💚</span>
-                        <span class="usage-mini-text" id="usageMiniPillText">Economia de IA</span>
+                        <span class="usage-mini-text" id="usageMiniPillText">Economia</span>
                     </button>
 
-                    <div class="vault-status-container">
-                        <span id="vaultStatusBadge" class="vault-status snapshot" title="Status do Cérebro">
-                            <span class="status-dot snapshot"></span> Snapshot
-                        </span>
+                    <span class="topbar-divider" aria-hidden="true"></span>
 
-                        <!-- Version & Updates Pill -->
-                        <button id="btnTopVersion" class="btn-top-version" onclick="openChangelogModal()"
-                            title="AI Second Brain • Ver Novidades e Histórico">
-                            <span class="top-version-icon">🚀</span>
-                            <span class="top-version-tag" id="topVersionTag"></span>
-                        </button>
+                    <div class="vault-status-container">
+                        <!-- Status do Cofre (ícone compacto no padrão do Grafo + dot de status) -->
+                        <span id="vaultStatusBadge" class="topbar-icon-btn vault-status snapshot"
+                            title="Status do Cérebro (Snapshot)" aria-label="Status do Cérebro">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                            </svg>
+                            <span class="status-dot snapshot topbar-icon-dot"></span>
+                        </span>
 
                         <input type="file" id="folderPickerInput" webkitdirectory directory multiple
                             style="display:none">
-                        <button id="btnConnectFolder" class="btn-folder-connect"
-                            title="Selecionar pasta do projeto para leitura local dinâmica">
-                            📂 Conectar Pasta
+                        <button id="btnConnectFolder" class="topbar-icon-btn btn-folder-connect" type="button"
+                            title="Conectar pasta local do projeto para leitura dinâmica"
+                            aria-label="Conectar Pasta">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                            </svg>
                         </button>
                     </div>
                     <!-- Seletor Bilingue (PT ⇄ EN) com detecção automática de máquina -->

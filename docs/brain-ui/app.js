@@ -14699,13 +14699,20 @@ function updateUsageMiniWidgetFromSummary(summary) {
     const eff = summary.totals?.efficiencyPct || 0;
 
     if (todayTok > 0) {
-        txt.textContent = isEn
-            ? `${formatCompactTokens(todayTok)} today · ${eff}% saved`
-            : `${formatCompactTokens(todayTok)} hoje · ${eff}% econ.`;
+        txt.innerHTML = `<span class="usage-mini-tok">${formatCompactTokens(todayTok)}</span><span class="usage-mini-sep"> · </span><span>${eff}%</span>`;
+        pill.title = isEn
+            ? `AI Economy: ${formatCompactTokens(todayTok)} tokens today · ${eff}% saved — click to open dashboard`
+            : `Economia de IA: ${formatCompactTokens(todayTok)} tokens hoje · ${eff}% economizados — clique para abrir o painel`;
     } else if ((summary.totals?.savedTokens || 0) > 0) {
-        txt.textContent = isEn ? `AI Economy · ${eff}%` : `Economia IA · ${eff}%`;
+        txt.textContent = `${eff}%`;
+        pill.title = isEn
+            ? `AI Economy: ${eff}% efficiency — click to open dashboard`
+            : `Economia de IA: ${eff}% de eficiência — clique para abrir o painel`;
     } else {
-        txt.textContent = isEn ? 'AI Economy' : 'Economia de IA';
+        txt.textContent = isEn ? 'Economy' : 'Economia';
+        pill.title = isEn
+            ? 'AI Consumption & Economy Dashboard (tokens, estimated cost, and JEV/Cache savings)'
+            : 'Painel de Consumo & Economia de IA (tokens, custos estimados e economia JEV/Cache)';
     }
 
     pill.classList.toggle('budget-alert', !!(summary.budget && summary.budget.alertTriggered));
@@ -14890,6 +14897,9 @@ function exportUsageCsvNow() {
 }
 
 window.onCockpitLanguageChanged = function onCockpitLanguageChanged() {
+    if (window.VAULT && typeof window.VAULT._updateStatusBadge === 'function') {
+        window.VAULT._updateStatusBadge();
+    }
     if (usageUiState.lastSummary) {
         updateUsageMiniWidgetFromSummary(usageUiState.lastSummary);
         if (currentView === 'ai-usage') {

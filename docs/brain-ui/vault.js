@@ -278,28 +278,39 @@ class VaultManager {
         const badge = document.getElementById('vaultStatusBadge');
         if (!badge) return;
 
+        const isEn = !!(window.COCKPIT_I18N && window.COCKPIT_I18N.lang === 'en');
+        const diskSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>`;
+        const docsCount = Math.round(this.filesByPath.size / 3);
+
+        badge.onclick = null;
         if (this.mode === 'live') {
-            badge.className = 'vault-status live';
-            badge.innerHTML = `<span class="status-dot live"></span> Ao Vivo (Disco)`;
-            badge.title = 'Conectado diretamente aos arquivos do projeto no disco com hot-reload.';
+            badge.className = 'topbar-icon-btn vault-status live';
+            badge.innerHTML = `${diskSvg}<span class="status-dot live topbar-icon-dot"></span>`;
+            badge.title = isEn
+                ? 'Live (Disk) — Connected directly to project files with hot-reload.'
+                : 'Ao Vivo (Disco) — Conectado diretamente aos arquivos do projeto com hot-reload.';
         } else if (this.mode === 'folder') {
-            badge.className = 'vault-status folder';
-            badge.innerHTML = `<span class="status-dot folder"></span> Pasta em Cache <button onclick="window.VAULT.clearFolderCache()" title="Limpar cache e conectar ao Servidor Ao Vivo" style="margin-left:6px;padding:1px 6px;border-radius:10px;background:rgba(255,255,255,0.12);border:none;color:inherit;cursor:pointer;font-size:10px;">✕ Limpar Cache</button>`;
-            badge.title = 'Lendo arquivos da pasta em cache. Clique em Limpar Cache para voltar ao Servidor Ao Vivo.';
+            badge.className = 'topbar-icon-btn vault-status folder';
+            badge.innerHTML = `${diskSvg}<span class="status-dot folder topbar-icon-dot"></span>`;
+            badge.title = isEn
+                ? 'Cached Folder — Click to clear cache and return to Live Server.'
+                : 'Pasta em Cache — Clique para limpar o cache e voltar ao Servidor Ao Vivo.';
+            badge.onclick = () => window.VAULT.clearFolderCache();
         } else {
             const isOnlineDemo = !window.location.hostname || (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' && window.location.hostname !== '::1');
             if (isOnlineDemo) {
-                badge.className = 'vault-status online-demo';
-                badge.innerHTML = `<span class="status-dot"></span> 🌐 Modo Demo (${Math.round(this.filesByPath.size / 3)} docs)`;
-                badge.title = 'Visualizador Web Estático (Portfólio / Vercel / GitHub Pages). Para editar no disco e abrir pastas no Windows, execute localmente com "start-brain.bat".';
+                badge.className = 'topbar-icon-btn vault-status online-demo';
+                badge.innerHTML = `${diskSvg}<span class="status-dot topbar-icon-dot"></span>`;
+                badge.title = isEn
+                    ? `Online Demo Mode (${docsCount} docs) — Static portfolio preview. Run locally with "start-brain.bat" to edit on disk.`
+                    : `Modo Demo Online (${docsCount} docs) — Visualizador estático. Execute localmente com "start-brain.bat" para editar no disco.`;
             } else {
-                badge.className = 'vault-status snapshot';
-                badge.innerHTML = `<span class="status-dot snapshot"></span> Snapshot (${this.filesByPath.size / 3 | 0} docs)`;
-                badge.title = 'Visualizando snapshot local dos arquivos. Inicie "start-brain.bat" para modo ao vivo.';
+                badge.className = 'topbar-icon-btn vault-status snapshot';
+                badge.innerHTML = `${diskSvg}<span class="status-dot snapshot topbar-icon-dot"></span>`;
+                badge.title = isEn
+                    ? `Local Snapshot (${docsCount} docs) — Start "start-brain.bat" for Live mode.`
+                    : `Snapshot Local (${docsCount} docs) — Inicie "start-brain.bat" para modo Ao Vivo.`;
             }
-        }
-        if (window.COCKPIT_I18N && typeof window.COCKPIT_I18N.translateElement === 'function') {
-            window.COCKPIT_I18N.translateElement(badge);
         }
     }
 
