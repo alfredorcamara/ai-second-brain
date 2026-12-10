@@ -14204,12 +14204,14 @@ function openUsageSectionHelp(sectionId) {
                 '🚦 TPM / RPM Window: Shows remaining Tokens Per Minute and Requests Per Minute reported by your provider headers (works with any standard API key — no Admin Key needed).',
                 '💳 OpenRouter Key Balance: Shown automatically as a bonus only when OpenRouter is active.',
                 '🎯 Monthly Budget Alert: Optional USD cap you set in "Prices & Budget"; triggers a warning at 80%.',
-                '💾 Disk Cache: Keeps cached AI responses across server restarts (.brain-telemetry/cache/, gitignored). Can be cleared or disabled anytime.'
+                '💾 Disk Cache: Keeps cached AI responses across server restarts (.brain-telemetry/cache/, gitignored).',
+                '🗑️ Clear Cache button: Erases only temporary cached AI responses (RAM + .brain-telemetry/cache/) so repeated prompts fetch fresh answers. It NEVER deletes your project/Research Lab .md files, your AI Economy history, or your API keys.'
             ] : [
                 '🚦 Janela TPM / RPM: Mostra os Tokens por Minuto e Requisições por Minuto restantes informados pelos cabeçalhos do provedor (funciona com qualquer API Key comum, sem precisar de chave administrativa).',
                 '💳 Saldo OpenRouter: Exibido automaticamente como bônus apenas quando o provedor ativo for OpenRouter.',
                 '🎯 Orçamento Mensal: Teto opcional em USD configurado em "Preços & Orçamento"; dispara um alerta ao atingir 80%.',
-                '💾 Cache em Disco: Mantém respostas cacheadas mesmo após reiniciar o servidor (.brain-telemetry/cache/, ignorado pelo Git). Pode ser limpo ou desligado quando quiser.'
+                '💾 Cache em Disco: Mantém respostas cacheadas mesmo após reiniciar o servidor (.brain-telemetry/cache/, ignorado pelo Git).',
+                '🗑️ Botão Limpar Cache: Apaga apenas as respostas temporárias em cache (RAM + .brain-telemetry/cache/) para forçar a IA a gerar respostas novas em prompts repetidos. NUNCA apaga arquivos .md dos seus projetos/Research Lab, nem o histórico do painel ou suas chaves de API.'
             ]
         },
         models: {
