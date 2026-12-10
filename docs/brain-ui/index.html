@@ -156,6 +156,13 @@
                         <span class="status-dot snapshot" id="aiStatusPillDot"></span>
                     </button>
 
+                    <!-- AI Economy & Usage Mini-Widget -->
+                    <button id="btnUsageMiniPill" class="usage-mini-pill" onclick="showUsageView()"
+                        title="Painel de Consumo & Economia de IA (tokens, custos estimados e economia JEV/Cache)">
+                        <span class="usage-mini-icon">💚</span>
+                        <span class="usage-mini-text" id="usageMiniPillText">Economia de IA</span>
+                    </button>
+
                     <div class="vault-status-container">
                         <span id="vaultStatusBadge" class="vault-status snapshot" title="Status do Cérebro">
                             <span class="status-dot snapshot"></span> Snapshot
@@ -942,6 +949,11 @@
                         </div>
                     </section>
                 </div>
+            </div>
+
+            <!-- AI Usage & Economy Dashboard View -->
+            <div id="usageView" class="usage-dashboard-view">
+                <div class="usage-dashboard-inner" id="usageDashboardContainer"></div>
             </div>
 
             <!-- Solution Documentation View (Experiência UAU) -->

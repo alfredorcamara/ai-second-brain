@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const usageLedger = require('./usage-ledger');
 const { scanVault } = require('./scan-vault');
 const aiGateway = require('./ai-gateway');
 
@@ -411,10 +412,26 @@ DIRETRIZES INEGOCIÁVEIS (ZERO FABRICAÇÃO):
 4. Se os trechos não contiverem a resposta, responda claramente: "Esta informação não consta na documentação atual do repositório."
 5. Destaque lições aprendidas ou decisões arquiteturais prévias quando tiverem relação direta com a pergunta.`;
 
+    const fullMatchedChars = retrieved.slice(0, synthesisLimit).reduce((acc, r) => acc + String(r.file?.content || '').length, 0);
+    if (fullMatchedChars > contextBlocks.length + 400) {
+        const activeCfg = (aiGateway && typeof aiGateway.getConfig === 'function' ? aiGateway.getConfig() : null) || {};
+        usageLedger.recordSaving({
+            strategy: 'surgical-context',
+            confidence: 'estimated',
+            provider: activeCfg.provider || 'local',
+            providerName: activeCfg.providerName || activeCfg.provider || 'AI',
+            model: activeCfg.model || '',
+            stage: 'ask-brain',
+            project: options.projectName || '',
+            savedTokens: Math.round((fullMatchedChars - contextBlocks.length) / 4),
+            detail: `Snippets (${Math.min(retrieved.length, synthesisLimit)} docs)`
+        });
+    }
+
     const aiRes = await aiGateway.chatCompletion([
         { role: 'system', content: systemPrompt },
         { role: 'user', content: promptUser }
-    ], { temperature: 0.1, maxTokens: 1800 });
+    ], { temperature: 0.1, maxTokens: 1800, stage: 'ask-brain', project: options.projectName || '' });
 
     const sources = retrieved.map((r, idx) => ({
         path: r.file.path,

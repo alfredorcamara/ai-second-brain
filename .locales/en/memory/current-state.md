@@ -2,8 +2,8 @@
 
 > Last updated: 2026-12-10
 
-## Framework Status: 🟢 Operational (v1.5.9)
-- **Visual Cockpit**: Executive dashboard, Markdown reader, 3D Neural Graph (Three.js), full AI bridge management (individual/batch creation and deletion with SSOT), and complete interactive modal shielding with static backdrops and ESC anti-discard protection.
+## Framework Status: 🟢 Operational (v1.6.0)
+- **Visual Cockpit**: Executive dashboard, Markdown reader, 3D Neural Graph (Three.js), **AI Economy & Consumption Dashboard** (local BYOK FinOps with Measured vs. Estimated badges, SVG charts, USD⇄BRL, CSV export, and persistent cache), full AI bridge management, and interactive modal shielding.
 - **Bilingual Engine**: Instant dynamic switching between Portuguese and English backed by a protected `.locales/` vault.
 - **Universal AI Gateway (BYOK)**: Provider-agnostic support for Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter, and local Ollama, with deterministic AI error triage via the JEV Engine (`AiErrorDecisionProvider` in `scripts/ai-error-decision-provider.js`).
 - **Autonomous Research Lab**: 2-layer decomposition (`knowledge/` and `actionable/`), small-model resilience (`parseJsonLoose` + auto-repair + minimum-output validation), actionable failure diagnostics (credits/quota/context/model), and 100% bilingual generation (PT ⇄ EN).

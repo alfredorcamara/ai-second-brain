@@ -171,6 +171,14 @@ class VaultManager {
                     }
                 } catch (e) {}
             });
+            this.eventSource.addEventListener('usage-updated', (event) => {
+                try {
+                    const info = JSON.parse(event.data);
+                    if (typeof window.handleUsageTelemetryUpdated === 'function') {
+                        window.handleUsageTelemetryUpdated(info);
+                    }
+                } catch (e) {}
+            });
         } catch (e) {
             console.warn('[Vault] SSE não suportado:', e);
         }
@@ -377,6 +385,7 @@ class VaultManager {
             { id: 'overview', label: 'Visão Geral', icon: '🧠', startCollapsed: true, items: [
                 { id: 'dashboard', label: 'Dashboard', icon: '📊', path: 'dashboard' },
                 { id: 'graph', label: 'Grafo Neural', icon: '🔮', path: 'graph' },
+                { id: 'ai-usage', label: 'Economia de IA', icon: '💚', path: 'ai-usage' },
                 { id: 'solution-docs', label: 'Documentação da Solução', icon: '📘', path: 'solution-docs' },
             ]},
             { id: 'rules', label: 'Rules', icon: '📏', startCollapsed: true, items: [] },

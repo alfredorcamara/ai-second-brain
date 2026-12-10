@@ -317,13 +317,14 @@ async function resolveCustomizedFiles(rootDir = ROOT_DIR, options = {}) {
                     `5. Output ONLY the raw translated Markdown document without wrapping it in outer markdown fences or adding commentary.`
                 ].join('\n');
 
-                const result = await aiGateway.callChatCompletion([
+                const result = await aiGateway.chatCompletion([
                     { role: 'system', content: systemPrompt },
                     { role: 'user', content: originalContent }
                 ], {
                     temperature: 0.2,
                     maxTokens: 4096,
-                    skipCache: false
+                    skipCache: false,
+                    stage: 'locale-translate'
                 });
 
                 let translatedMd = String(result.content || '').trim();

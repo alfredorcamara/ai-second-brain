@@ -42,6 +42,9 @@
         "Projetos": "Projects",
         "Visão Geral": "Overview",
         "Grafo Neural": "Neural Graph",
+        "Economia de IA": "AI Economy",
+        "💚 Economia de IA": "💚 AI Economy",
+        "Painel de Consumo & Economia de IA (tokens, custos estimados e economia JEV/Cache)": "AI Consumption & Economy Dashboard (tokens, estimated cost, and JEV/Cache savings)",
         "Documentação da Solução": "Solution Documentation",
         "Docs & Guias": "Docs & Guides",
         "Sistema / Core": "System / Core",
@@ -2143,6 +2146,9 @@
             }
             updateToggleUi(target);
         });
+        if (typeof window.onCockpitLanguageChanged === 'function') {
+            try { window.onCockpitLanguageChanged(target); } catch (_) {}
+        }
 
         // If static/snapshot mode, swap in-memory markdown documents from window.VAULT_LOCALES
         if (window.VAULT && window.VAULT.mode !== 'live' && typeof window.VAULT.applyLocales === 'function') {

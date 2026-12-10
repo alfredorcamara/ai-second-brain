@@ -19,11 +19,63 @@ const {
     createClassifiedAiError,
     resolveLang
 } = require('./ai-error-decision-provider');
+const aiPricing = require('./ai-pricing');
+const usageLedger = require('./usage-ledger');
 
 const ENV_PATH = path.join(__dirname, '..', '.env');
+const DISK_CACHE_DIR = path.join(__dirname, '..', '.brain-telemetry', 'cache');
 
 // Cache em memória para inferências de IA respeitando AI_CACHE_TTL_HOURS
 const completionCache = new Map();
+
+function isDiskCacheEnabled() {
+    try {
+        return aiPricing.loadPricingConfig().persistCache !== false;
+    } catch (_) {
+        return true;
+    }
+}
+
+function readDiskCache(cacheKey, ttlMs) {
+    if (!cacheKey || !isDiskCacheEnabled()) return null;
+    try {
+        const filePath = path.join(DISK_CACHE_DIR, `${cacheKey}.json`);
+        if (!fs.existsSync(filePath)) return null;
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        if (parsed && parsed.timestamp && (Date.now() - parsed.timestamp < ttlMs) && parsed.data) {
+            return parsed;
+        }
+        try { fs.unlinkSync(filePath); } catch (_) {}
+    } catch (_) {}
+    return null;
+}
+
+function writeDiskCache(cacheKey, data) {
+    if (!cacheKey || !isDiskCacheEnabled()) return;
+    try {
+        fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
+        const filePath = path.join(DISK_CACHE_DIR, `${cacheKey}.json`);
+        fs.writeFileSync(filePath, JSON.stringify({ timestamp: Date.now(), data }), 'utf-8');
+    } catch (_) {}
+}
+
+function clearCompletionCache() {
+    const memCount = completionCache.size;
+    completionCache.clear();
+    let diskCount = 0;
+    try {
+        if (fs.existsSync(DISK_CACHE_DIR)) {
+            const files = fs.readdirSync(DISK_CACHE_DIR).filter(f => f.endsWith('.json'));
+            for (const f of files) {
+                try {
+                    fs.unlinkSync(path.join(DISK_CACHE_DIR, f));
+                    diskCount++;
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+    return { clearedMemory: memCount, clearedDisk: diskCount };
+}
 
 // Cache em memória de modelos descobertos dinamicamente por provedor (populado via testConnection em tempo real)
 const cachedModelsByProvider = {};
@@ -458,6 +510,13 @@ async function testConnection({ provider, apiKey, baseUrl, model, lang }) {
                 const id = rawId.replace(/^models\//, '');
                 const name = (m.display_name || m.displayName || m.name || id).replace(/^models\//, '');
                 const contextWindow = m.context_window || m.context_length || m.capabilities?.limits?.max_context_window_tokens || null;
+                if (m.pricing && (m.pricing.prompt !== undefined || m.pricing.completion !== undefined)) {
+                    const pIn = parseFloat(m.pricing.prompt) * 1_000_000;
+                    const pOut = parseFloat(m.pricing.completion) * 1_000_000;
+                    if (!isNaN(pIn) && !isNaN(pOut)) {
+                        aiPricing.registerDynamicPrice(id, pIn, pOut, `${p.id}-api`);
+                    }
+                }
                 const isNonChat = m.capabilities?.type && m.capabilities.type !== 'chat';
                 const active = m.active !== false && !isNonChat;
                 return {
@@ -605,6 +664,8 @@ async function testConnection({ provider, apiKey, baseUrl, model, lang }) {
             model: pingModel,
             maxTokens: 5,
             maxRetries: 1,
+            skipCache: true,
+            skipTelemetry: true,
             stage: 'test-connection',
             lang: resolvedLang
         });
@@ -693,14 +754,46 @@ async function chatCompletion(messages, options = {}) {
             messages
         });
         cacheKey = crypto.createHash('sha256').update(hashContent).digest('hex');
-        const cached = completionCache.get(cacheKey);
-        if (cached && (Date.now() - cached.timestamp < cacheTtlMs)) {
+        const cachedMem = completionCache.get(cacheKey);
+        if (cachedMem && (Date.now() - cachedMem.timestamp < cacheTtlMs)) {
+            usageLedger.recordAiCall({
+                provider: provider.id,
+                providerName: provider.name,
+                model: cachedMem.data.model || targetModel,
+                stage: options.stage || 'general',
+                project: options.project || '',
+                usage: cachedMem.data.usage || {},
+                cached: true,
+                cacheSource: 'memory'
+            });
             return {
-                ...cached.data,
-                cached: true
+                ...cachedMem.data,
+                cached: true,
+                cacheSource: 'memory'
+            };
+        }
+        const cachedDisk = readDiskCache(cacheKey, cacheTtlMs);
+        if (cachedDisk) {
+            completionCache.set(cacheKey, cachedDisk);
+            usageLedger.recordAiCall({
+                provider: provider.id,
+                providerName: provider.name,
+                model: cachedDisk.data.model || targetModel,
+                stage: options.stage || 'general',
+                project: options.project || '',
+                usage: cachedDisk.data.usage || {},
+                cached: true,
+                cacheSource: 'disk'
+            });
+            return {
+                ...cachedDisk.data,
+                cached: true,
+                cacheSource: 'disk'
             };
         }
     }
+
+    const reqStartMs = Date.now();
 
     // Caso Anthropic nativo (/messages)
     if (provider.id === 'anthropic') {
@@ -745,9 +838,23 @@ async function chatCompletion(messages, options = {}) {
                 providerName: provider.name,
                 finishReason: res.data.stop_reason || null
             };
+            if (!options.skipTelemetry) {
+                usageLedger.recordAiCall({
+                    provider: provider.id,
+                    providerName: provider.name,
+                    model: result.model,
+                    stage: options.stage || 'general',
+                    project: options.project || '',
+                    usage: result.usage,
+                    cached: false,
+                    status: 'ok',
+                    latencyMs: Date.now() - reqStartMs
+                });
+            }
             if (cacheKey && contentText) {
                 if (completionCache.size > 200) completionCache.delete(completionCache.keys().next().value);
                 completionCache.set(cacheKey, { timestamp: Date.now(), data: result });
+                writeDiskCache(cacheKey, result);
             }
             return result;
         } catch (err) {
@@ -795,9 +902,23 @@ async function chatCompletion(messages, options = {}) {
             providerName: provider.name,
             finishReason: choice?.finish_reason || null
         };
+        if (!options.skipTelemetry) {
+            usageLedger.recordAiCall({
+                provider: provider.id,
+                providerName: provider.name,
+                model: result.model,
+                stage: options.stage || 'general',
+                project: options.project || '',
+                usage: result.usage,
+                cached: false,
+                status: 'ok',
+                latencyMs: Date.now() - reqStartMs
+            });
+        }
         if (cacheKey && content) {
             if (completionCache.size > 200) completionCache.delete(completionCache.keys().next().value);
             completionCache.set(cacheKey, { timestamp: Date.now(), data: result });
+            writeDiskCache(cacheKey, result);
         }
         return result;
     } catch (err) {
@@ -847,6 +968,15 @@ async function handleChatError(err, messages, options, provider, retryCount, max
     if (!options._maxTokensAdjusted && outputLimit && currentMaxTokens > outputLimit) {
         const adjustedMaxTokens = Math.max(256, Math.min(outputLimit - 50, Math.floor(outputLimit * 0.92)));
         console.warn(`🔧 [AI Gateway] Limite OTPM/saída detectado em ${provider.name} (${activeModel}): Limit=${outputLimit}, Requested=${currentMaxTokens}. Reenviando automaticamente com maxTokens=${adjustedMaxTokens}...`);
+        usageLedger.recordRecovery({
+            recoveryType: 'auto-max-tokens',
+            provider: provider.id,
+            providerName: provider.name,
+            model: activeModel,
+            stage: options.stage || 'general',
+            project: options.project || '',
+            detail: `${currentMaxTokens} -> ${adjustedMaxTokens}`
+        });
         return chatCompletion(messages, {
             ...options,
             maxTokens: adjustedMaxTokens,
@@ -917,6 +1047,19 @@ async function handleChatError(err, messages, options, provider, retryCount, max
             hint: classifiedErr.hint,
             timestamp: Date.now()
         };
+    }
+
+    if (!options.skipTelemetry) {
+        usageLedger.recordAiCall({
+            provider: provider.id,
+            providerName: provider.name,
+            model: activeModel,
+            stage: options.stage || 'general',
+            project: options.project || '',
+            status: 'error',
+            errorCode: classifiedErr.errorCode,
+            ruleId: classifiedErr.ruleId
+        });
     }
 
     throw classifiedErr;
@@ -1173,7 +1316,7 @@ async function refineResearchPrompt(userText, projectContext, options = {}) {
     const result = await chatCompletion([
         { role: 'system', content: SYSTEM_PROMPTS.refinePrompt(projectContext, lang) },
         { role: 'user', content: userText }
-    ], { temperature: 0.7, maxTokens: 2048, stage: 'refine', lang });
+    ], { temperature: 0.7, maxTokens: 2048, stage: 'refine', project: options.project || '', lang });
 
     if (!result.content || result.content.trim().length < 20) {
         throw createClassifiedAiError({
@@ -1223,6 +1366,7 @@ async function decomposeResearchTopic(researchDefinition, projectContext, option
         temperature: 0.4,
         maxTokens: 2048,
         stage: 'decompose',
+        project: options.project || '',
         lang
     });
 
@@ -1260,6 +1404,7 @@ async function decomposeResearchTopic(researchDefinition, projectContext, option
                 maxTokens: 2048,
                 skipCache: true,
                 stage: 'decompose',
+                project: options.project || '',
                 lang
             });
             result = retryResult;
@@ -1267,6 +1412,17 @@ async function decomposeResearchTopic(researchDefinition, projectContext, option
             parsed = extracted.obj;
             subtopics = extracted.list;
             parseErrorMsg = '';
+            if (subtopics.length > 0) {
+                usageLedger.recordRecovery({
+                    recoveryType: 'json-repair',
+                    provider: result.provider,
+                    providerName: result.providerName,
+                    model: result.model,
+                    stage: 'decompose',
+                    project: options.project || '',
+                    detail: `${subtopics.length} subtopics recovered`
+                });
+            }
         } catch (retryErr) {
             if (retryErr.jevDecision) throw retryErr;
             parseErrorMsg = retryErr.message || parseErrorMsg;
@@ -1319,7 +1475,7 @@ Gere o documento Markdown completo, rico e profissional sobre este subtópico em
     const result = await chatCompletion([
         { role: 'system', content: SYSTEM_PROMPTS.synthesizeSubtopic(projectContext, lang) },
         { role: 'user', content: userPrompt }
-    ], { temperature: 0.5, maxTokens: 3500, stage: 'synthesize', lang });
+    ], { temperature: 0.5, maxTokens: 3500, stage: 'synthesize', project: options.project || '', lang });
 
     const trimmed = String(result.content || '').trim();
     if (trimmed.length < 120) {
@@ -1351,7 +1507,7 @@ async function summarizeSession(contextText, options = {}) {
     const result = await chatCompletion([
         { role: 'system', content: SYSTEM_PROMPTS.sessionCapture() },
         { role: 'user', content: contextText }
-    ], { temperature: 0.2, maxTokens: 3000, skipCache: !!options.skipCache });
+    ], { temperature: 0.2, maxTokens: 3000, skipCache: !!options.skipCache, stage: 'session-capture', project: options.project || '' });
 
     let draft;
     try {
@@ -1370,6 +1526,53 @@ async function summarizeSession(contextText, options = {}) {
     };
 }
 
+/**
+ * Consulta telemetria de cota do provedor ativo usando apenas a API Key comum (sem Admin Key).
+ * - Cabeçalhos HTTP de rate-limit (Groq, OpenAI, Anthropic, etc.)
+ * - Saldo real da chave como bônus APENAS quando o provedor ativo for OpenRouter (/api/v1/key)
+ */
+async function getProviderBalance() {
+    const cfg = getConfig();
+    const out = {
+        provider: cfg.provider,
+        providerName: cfg.providerName,
+        model: cfg.model,
+        configured: cfg.configured,
+        rateLimit: lastRateLimitInfo && lastRateLimitInfo.provider === cfg.provider ? lastRateLimitInfo : lastRateLimitInfo,
+        openRouterBalance: null
+    };
+
+    if (cfg.provider === 'openrouter' && cfg.hasKey) {
+        const key = process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY || '';
+        if (key) {
+            try {
+                const res = await makeHttpRequest({
+                    url: 'https://openrouter.ai/api/v1/key',
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${key}`,
+                        'User-Agent': 'AI-Second-Brain-Gateway/1.0'
+                    },
+                    timeoutMs: 8000
+                });
+                const d = res?.data?.data || res?.data || null;
+                if (d && (d.usage !== undefined || d.limit !== undefined || d.limit_remaining !== undefined)) {
+                    out.openRouterBalance = {
+                        usageUsd: typeof d.usage === 'number' ? d.usage : null,
+                        limitUsd: typeof d.limit === 'number' ? d.limit : null,
+                        remainingUsd: typeof d.limit_remaining === 'number' ? d.limit_remaining : null,
+                        isFreeTier: !!d.is_free_tier
+                    };
+                }
+            } catch (_) {
+                // Silencioso: se OpenRouter estiver indisponível, o painel continua operando normalmente
+            }
+        }
+    }
+
+    return out;
+}
+
 module.exports = {
     PROVIDERS,
     loadEnvFile,
@@ -1384,5 +1587,7 @@ module.exports = {
     summarizeSession,
     parseJsonLoose,
     extractOutputTokenLimit,
+    clearCompletionCache,
+    getProviderBalance,
     SYSTEM_PROMPTS
 };

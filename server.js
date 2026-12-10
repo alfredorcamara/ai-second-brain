@@ -19,6 +19,8 @@ const researchEngine = require('./scripts/research-engine');
 const i18nCli = require('./scripts/i18n-cli');
 const localeDocsManager = require('./scripts/locale-docs-manager');
 const { formatAiErrorResponse, resolveLang } = require('./scripts/ai-error-decision-provider');
+const usageLedger = require('./scripts/usage-ledger');
+const aiPricing = require('./scripts/ai-pricing');
 
 function getRequestLang(req, body) {
     const candidate = (body && body.lang) || (req && req.headers && req.headers['x-brain-lang']) || null;
@@ -49,6 +51,11 @@ const MIME_TYPES = {
 const sseClients = new Set();
 let cachedVaultJson = null;
 let lastBroadcastLang = i18nCli.getLang();
+
+// Transmite atualizações de telemetria de uso/economia ao vivo para o Cockpit via SSE
+usageLedger.setOnEventListener((record) => {
+    broadcastEvent('usage-updated', { kind: record.kind, time: Date.now() });
+});
 
 
 function updateSnapshotIfConfigured(vault) {
@@ -1992,6 +1999,105 @@ External repository linked to AI Second Brain.
         return;
     }
 
+    // ============================================================
+    // AI USAGE & SAVINGS TELEMETRY (FinOps Local · Zero Admin Key)
+    // ============================================================
+    if (pathname === '/api/usage/summary' && req.method === 'GET') {
+        try {
+            const period = parsedUrl.searchParams.get('period') || '30d';
+            const project = parsedUrl.searchParams.get('project') || 'all';
+            const provider = parsedUrl.searchParams.get('provider') || 'all';
+            const summary = usageLedger.getSummary({ period, project, provider });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, ...summary }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/balance' && req.method === 'GET') {
+        try {
+            const balance = await getAiGateway().getProviderBalance();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, ...balance }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/pricing' && req.method === 'GET') {
+        try {
+            const pricing = aiPricing.loadPricingConfig();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, pricing }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/pricing' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const updated = aiPricing.savePricingConfig(body || {});
+            broadcastEvent('usage-updated', { kind: 'pricing-updated', time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, pricing: updated }));
+        } catch (err) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/cache/clear' && req.method === 'POST') {
+        try {
+            const cleared = getAiGateway().clearCompletionCache();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, ...cleared }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/reset' && req.method === 'POST') {
+        try {
+            const result = usageLedger.clearLedger();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, ...result }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/export.csv' && req.method === 'GET') {
+        try {
+            const period = parsedUrl.searchParams.get('period') || '30d';
+            const project = parsedUrl.searchParams.get('project') || 'all';
+            const provider = parsedUrl.searchParams.get('provider') || 'all';
+            const { csv } = usageLedger.exportCsv({ period, project, provider });
+            const filename = `ai-second-brain-usage-${period}.csv`;
+            res.writeHead(200, {
+                'Content-Type': 'text/csv; charset=utf-8',
+                'Content-Disposition': `attachment; filename="${filename}"`
+            });
+            res.end(csv);
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
     // API: Refine Research Prompt with AI
     if (pathname === '/api/ai/refine-prompt' && req.method === 'POST') {
         let reqLang = getRequestLang(req);
@@ -2031,7 +2137,7 @@ External repository linked to AI Second Brain.
 
             console.log(`🧠 [Research Lab] Refinando prompt para projeto '${projectName || 'global'}' (${userText.length} chars)`);
 
-            const result = await getAiGateway().refineResearchPrompt(userText, projectContext, { lang: reqLang });
+            const result = await getAiGateway().refineResearchPrompt(userText, projectContext, { lang: reqLang, project: projectName });
 
             console.log(`✅ [Research Lab] Prompt refinado — ${result.usage.total_tokens || '?'} tokens usados`);
 
@@ -2099,7 +2205,7 @@ External repository linked to AI Second Brain.
 
             console.log(`🔬 [Research Lab] Decompondo tópico para '${projectName || 'global'}'`);
 
-            const result = await getAiGateway().decomposeResearchTopic(definition, projectContext, { lang: reqLang });
+            const result = await getAiGateway().decomposeResearchTopic(definition, projectContext, { lang: reqLang, project: projectName });
 
             console.log(`✅ [Research Lab] ${result.subtopics.length} sub-tópicos identificados`);
 
@@ -2151,7 +2257,7 @@ External repository linked to AI Second Brain.
                 console.log(`🧠 [Session Capture] Gerando rascunho para '${input.name}' (git: ${input.gitSummary.available ? input.gitSummary.commits + ' commits, ' + input.gitSummary.changedFiles + ' arquivos' : 'indisponível'})`);
 
                 const startedAt = Date.now();
-                const ai = await getAiGateway().summarizeSession(input.promptText, { skipCache: !!body.regenerate });
+                const ai = await getAiGateway().summarizeSession(input.promptText, { skipCache: !!body.regenerate, project: sessionProject });
                 const draft = sessionCapture.normalizeDraft(ai.draft, input.state);
 
                 console.log(`✅ [Session Capture] Rascunho pronto em ${Date.now() - startedAt}ms`);

@@ -70,7 +70,7 @@ function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir 
 - **Zero fabricação:** NUNCA invente bibliotecas, telas, endpoints, tabelas ou regras de negócio que não estejam nos contratos ou no pedido explícito do desenvolvedor.
 - **Transparência sobre lacunas:** Se uma informação não estiver documentada nos contratos, diga explicitamente: *"não consta nos contratos"* e pergunte antes de assumir.
 - **Proteção de stack e arquitetura:** NUNCA proponha tecnologia fora da stack oficial nem altere a arquitetura sem antes sugerir o registro de um novo ADR em \`${p}DECISIONS/\`.
-- **Código determinístico primeiro (AI Decision Gate):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver.
+- **Código determinístico primeiro (AI Decision Gate / Padrão JEV):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver. Para fluxos de classificação, triagem ou decisão, proponha e implemente o padrão **AIJev / JEV** (\`IDecisionProvider\` + \`RulesDecisionProvider\` retornando \`decision\`, \`ruleId\`, \`confidence\` e \`rationale\`) em vez de chamar LLM diretamente.
 - **Segurança:** NUNCA grave segredos, chaves de API, tokens ou senhas em código, logs ou documentação.
 - **Catálogos dinâmicos:** NUNCA crie listas fixas (hardcoded) de modelos de IA; catálogos de modelos devem ser obtidos dinamicamente via API.
 
@@ -100,7 +100,7 @@ Se o desenvolvedor perguntar *"o que dizem suas instruções do projeto?"*, leia
 - **Zero fabrication:** NEVER invent libraries, screens, endpoints, tables or business rules that are not in the contracts or in the developer's explicit request.
 - **Gap transparency:** If information is not documented in the contracts, state explicitly: *"not in the contracts"* and ask before assuming.
 - **Stack & architecture protection:** NEVER propose technology outside the official stack or change the architecture without first suggesting a new ADR in \`${p}DECISIONS/\`.
-- **Deterministic code first (AI Decision Gate):** Prefer deterministic rules and code over AI/LLM calls when a direct solution solves it.
+- **Deterministic code first (AI Decision Gate / JEV Pattern):** Prefer deterministic rules and code over AI/LLM calls when a direct solution solves it. For classification, triage, or decision workflows, propose and implement the **AIJev / JEV** pattern (\`IDecisionProvider\` + \`RulesDecisionProvider\` returning \`decision\`, \`ruleId\`, \`confidence\`, and \`rationale\`) instead of calling an LLM directly.
 - **Security:** NEVER write secrets, API keys, tokens or passwords in code, logs or documentation.
 - **Dynamic catalogs:** NEVER hardcode lists of AI models; model catalogs must be fetched dynamically via API.
 

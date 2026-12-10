@@ -335,6 +335,12 @@ flowchart TD
 
 > 💡 **Native Decision Engine**: AI Second Brain includes canonical `RulesDecisionProvider` in [`scripts/decision-provider.js`](../scripts/decision-provider.js) implementing `IDecisionProvider` with `ruleId`, numerical `confidence`, and natural language `rationale`.
 
+### `💚 AI Economy` Dashboard (Local FinOps · Zero Admin Key)
+In the Web Cockpit, the **`💚 AI Economy`** tab (also reachable from the topbar mini-widget) tracks the real financial and engineering impact of governance in real time:
+- **Exact Consumption vs. Savings (🟢 Measured & 🟡 Estimated):** records real input/output tokens across all AI calls and breaks down savings from **Persistent Disk Cache** (`.brain-telemetry/cache/`), **Research Lab File Reuse**, **JEV Decisions (0ms)**, and **Surgical Context**.
+- **Works with any standard API key:** no Admin Key required; displays `TPM`/`RPM` rate-limit headers, OpenRouter key balance (when active), optional monthly budget alert (80%), **`USD ⇄ BRL`** manual toggle, editable `config/ai-pricing.json`, and CSV export.
+- **Corporate privacy:** `.brain-telemetry/usage-YYYY-MM.jsonl` is gitignored and stores **zero prompts or source code** — numeric counters only.
+
 ---
 
 ## 6. Ready-to-Use Developer Prompt Catalog

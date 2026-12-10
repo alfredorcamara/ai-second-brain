@@ -385,6 +385,12 @@ flowchart TD
 
 > 💡 **Motor de Decisão Nativo**: O AI Second Brain inclui a implementação canônica `RulesDecisionProvider` em [`scripts/decision-provider.js`](../scripts/decision-provider.js), que implementa `IDecisionProvider` com suporte a `ruleId`, `confidence` e `rationale` explicáveis.
 
+### Painel `💚 Economia de IA` (FinOps Local · Sem Admin Key)
+No Cockpit Web, a aba **`💚 Economia de IA`** (também acessível pelo mini-widget no topo) acompanha em tempo real o impacto financeiro e técnico da governança:
+- **Consumo exato vs. Economia (🟢 Medido e 🟡 Estimado):** mede tokens reais de entrada/saída de todas as chamadas e contabiliza separadamente a economia por **Cache persistente em disco** (`.brain-telemetry/cache/`), **Reaproveitamento no Research Lab**, **Decisões JEV (0ms)** e **Contexto cirúrgico**.
+- **Compatível com qualquer API Key comum:** não exige chave administrativa; exibe cabeçalhos de *rate limit* (`TPM`/`RPM`), saldo da chave no OpenRouter (quando ativo), alerta opcional de orçamento mensal (80%), toggle **`USD ⇄ BRL`** (taxa manual), tabela editável em `config/ai-pricing.json` e exportação CSV.
+- **Privacidade corporativa:** o ledger `.brain-telemetry/usage-AAAA-MM.jsonl` é ignorado pelo Git e grava **zero prompts ou código-fonte** — apenas contadores numéricos.
+
 ---
 
 ## 6. Catálogo de Prompts Prontos para o Desenvolvedor

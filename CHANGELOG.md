@@ -7,6 +7,27 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.6.0] — 2026-12-10
+
+### 💚 Painel de Consumo & Economia de IA (FinOps Local · Zero Admin Key)
+- **Ledger Local de Telemetria (`scripts/usage-ledger.js` e `scripts/ai-pricing.js`)**:
+  - Gravação local 100% privada em `.brain-telemetry/usage-AAAA-MM.jsonl` (ignorado pelo `.gitignore`) contendo **apenas metadados numéricos** (provedor, modelo, etapa, tokens, custo estimado e horário — zero prompts, zero código-fonte).
+  - Tabela editável de preços de referência em `config/ai-pricing.json` + captura automática de preços dinâmicos do OpenRouter + custo `$0,00` para Ollama local e modelos `:free`.
+  - Separação transparente entre economia **🟢 Medida** (acertos de cache de memória/disco e reaproveitamento de arquivos `.md` no Research Lab via frontmatter `tokens:`) e **🟡 Estimada** (decisões JEV em 0ms e contexto cirúrgico no *Pergunte ao Cérebro*), além do indicador de **🛟 Falhas recuperadas automaticamente** (sem inflar valores em dinheiro).
+- **Cache Persistente em Disco & Alerta de Orçamento Mensal (`scripts/ai-gateway.js`)**:
+  - Cache persistente opcional em `.brain-telemetry/cache/` (ativável/desativável na UI e com botão *Limpar Cache*) para manter a economia de tokens mesmo após reiniciar o servidor.
+  - Alerta configurável de orçamento mensal (aviso visual ao atingir 80% do teto definido em USD).
+  - Telemetria de cota compatível com **qualquer API Key comum** (sem exigir Admin Key): leitura de cabeçalhos `x-ratelimit-*` / `anthropic-ratelimit-*` e saldo da chave como bônus quando OpenRouter estiver ativo (`/api/v1/key`).
+- **Nova Aba `💚 Economia de IA` no Cockpit (`docs/brain-ui/`)**:
+  - 4 KPIs no topo (Consumido, Custo Estimado, Economizado e Eficiência do Cérebro em donut SVG), gráfico diário SVG (Consumo vs. Economia), breakdown por estratégia, card de Saúde da Cota, tabela por provedor/modelo, feed de atividade recente, filtros (período/projeto/provedor), toggle `USD ⇄ BRL` (taxa manual), exportação CSV, modal *Como calculamos* e atualização ao vivo via SSE (`usage-updated`).
+  - Mini-widget de consumo/eficiência na barra superior e resumo de tokens/reaproveitamento ao finalizar pesquisas no Research Lab.
+  - Vitrine interativa adicionada à Demo pública (`demo-mode.js`).
+- **Correção & Testes**:
+  - Corrigido bug em `scripts/locale-docs-manager.js` (`aiGateway.callChatCompletion` ➔ `aiGateway.chatCompletion`) na tradução de arquivos customizados com IA.
+  - Adicionada suite unitária `scripts/test-usage-ledger.js`.
+
+---
+
 ## [1.5.9] — 2026-12-10
 
 ### 🛡️ Classificador Unificado de Erros de IA (Motor JEV) & Research Lab Bilíngue (PT ⇄ EN)

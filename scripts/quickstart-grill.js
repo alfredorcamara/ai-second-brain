@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { RulesDecisionProvider, defaultDecisionProvider } = require('./decision-provider');
+const usageLedger = require('./usage-ledger');
 const { tr } = require('./i18n-cli');
 
 function sanitizeProjectName(rawName) {
@@ -925,9 +926,21 @@ async function refineDraft(aiGateway, projectInfo, currentContracts, feedback, c
 
     // 1. ETAPA JEV: Classificação de Intenção e Detecção de Ambiguidade (0ms, Local, RulesDecisionProvider)
     const jevResult = classifyWithJev(fbText, projectInfo, currentContracts, clarification);
+    const activeCfg = (aiGateway && typeof aiGateway.getConfig === 'function' ? aiGateway.getConfig() : null) || {};
 
     // Se o JEV decidir que é necessária clarificação humana, NÃO chama LLM pesado de contratos!
     if (jevResult.decision === 'CLARIFY' && jevResult.clarification) {
+        usageLedger.recordSaving({
+            strategy: 'jev',
+            confidence: 'estimated',
+            provider: activeCfg.provider || 'local',
+            providerName: activeCfg.providerName || activeCfg.provider || 'AI',
+            model: activeCfg.model || '',
+            stage: 'quickstart-clarify',
+            project: safeName,
+            ruleId: jevResult.ruleId,
+            detail: jevResult.intentClass || 'CLARIFY'
+        });
         return {
             status: 'needs_clarification',
             ruleId: jevResult.ruleId,
@@ -1035,10 +1048,38 @@ ${isSingleDoc ? `  "${targetKey}": "markdown completo atualizado de ${targetDocN
         ? `Aplique cirurgicamente a instrução no documento ${targetDocName}. Mantenha os demais contratos intactos.`
         : `Aplique a instrução cirurgicamente adaptando os documentos autorizados [${targetDocs.join(', ')}].`;
 
+    // Registra economia estimada do isolamento cirúrgico JEV quando apenas parte dos contratos é regenerada
+    if (targetDocs.length > 0 && targetDocs.length < 4 && !targetDocs.includes('ALL')) {
+        const contractCharMap = {
+            'PROJECT.md': String(currentContracts.projectMd || '').length,
+            'ARCHITECTURE.md': String(currentContracts.architectureMd || '').length,
+            'CURRENT_STATE.md': String(currentContracts.currentStateMd || '').length,
+            'ADR-0001': String(currentContracts.adrMd || '').length
+        };
+        let skippedChars = 0;
+        for (const [docName, len] of Object.entries(contractCharMap)) {
+            if (!targetDocs.includes(docName)) skippedChars += len;
+        }
+        if (skippedChars > 200) {
+            usageLedger.recordSaving({
+                strategy: 'surgical-context',
+                confidence: 'estimated',
+                provider: activeCfg.provider || 'local',
+                providerName: activeCfg.providerName || activeCfg.provider || 'AI',
+                model: activeCfg.model || '',
+                stage: 'quickstart-refine',
+                project: safeName,
+                savedTokens: Math.round(skippedChars / 4),
+                ruleId: jevResult.ruleId,
+                detail: `Isolated ${targetDocs.join(', ')}`
+            });
+        }
+    }
+
     const result = await aiGateway.chatCompletion([
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage }
-    ], { temperature: 0.2, maxTokens: maxOutputTokens, skipCache: true });
+    ], { temperature: 0.2, maxTokens: maxOutputTokens, skipCache: true, stage: 'quickstart-refine', project: safeName });
 
     let parsed;
     try {
