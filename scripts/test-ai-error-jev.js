@@ -58,6 +58,30 @@ const cases = [
         name: '413 Request too large (Groq TPM)',
         state: { statusCode: 413, rawMessage: 'Request too large for model llama-3.1-8b-instant on tokens per minute (TPM): Limit 6000, Requested 7800', provider: 'groq', providerName: 'Groq Cloud', model: 'llama-3.1-8b-instant' },
         expectCode: 'CONTEXT_OR_PAYLOAD_TOO_LARGE',
+        expectRule: 'JEV-ERR-OTPM-LIMIT',
+        expectDecision: 'SWITCH_MODEL',
+        ptContains: 'NÃO precisa adicionar créditos',
+        enContains: 'do NOT need to add credits'
+    },
+    {
+        name: 'Groq OTPM with billing upsell URL must NOT classify as INSUFFICIENT_CREDITS',
+        state: {
+            statusCode: 413,
+            rawMessage: 'Request too large for model `qwen/qwen3.8-27b` in organization `org_123` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Requested 3500. The request\'s expected output tokens exceed the enforced limit; reduce max_tokens (or the request\'s expected output) and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing',
+            provider: 'groq',
+            providerName: 'Groq Cloud',
+            model: 'qwen/qwen3.8-27b'
+        },
+        expectCode: 'CONTEXT_OR_PAYLOAD_TOO_LARGE',
+        expectRule: 'JEV-ERR-OTPM-LIMIT',
+        expectDecision: 'SWITCH_MODEL',
+        ptContains: 'limite do modelo: 1000 tokens, solicitado: 3500',
+        enContains: 'model limit: 1000 tokens, requested: 3500'
+    },
+    {
+        name: '413 Pure payload too large',
+        state: { statusCode: 413, rawMessage: 'Payload too large for this endpoint', provider: 'openai', providerName: 'OpenAI', model: 'gpt-4o-mini' },
+        expectCode: 'CONTEXT_OR_PAYLOAD_TOO_LARGE',
         expectRule: 'JEV-ERR-CONTEXT-413',
         expectDecision: 'SWITCH_MODEL',
         ptContains: 'Contexto grande demais',
@@ -192,4 +216,16 @@ const synthPt = aiGateway.SYSTEM_PROMPTS.synthesizeSubtopic('Projeto X', 'pt');
 assert(synthEn.includes('Write the entire document in English') && synthEn.includes('Trade-offs & Pitfalls to Avoid'), 'synthesizeSubtopic EN should be in English');
 assert(synthPt.includes('Escreva todo o documento em Português do Brasil') && synthPt.includes('Trade-offs e Armadilhas a Evitar'), 'synthesizeSubtopic PT should be in Portuguese');
 
-console.log(`✅ All ${cases.length} bilingual JEV AI error tests + response formatting + loose JSON + bilingual SYSTEM_PROMPTS passed!`);
+// 5. Garantir que a dica nunca sugere o provedor já ativo
+const groqCredPt = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 402, rawMessage: 'Insufficient credits', provider: 'groq', providerName: 'Groq Cloud', model: 'qwen/qwen3.8-27b' },
+    lang: 'pt'
+});
+assert(!groqCredPt.hint.includes('ex.: Google Gemini, Groq'), 'Hint must not suggest the already active provider (Groq)');
+
+// 6. Testar extração automática de limite OTPM/max_tokens
+const groqOtpmRaw = 'Request too large for model `qwen/qwen3.8-27b` on output tokens per minute (OTPM): Limit 1000, Requested 3500. reduce max_tokens. https://console.groq.com/settings/billing';
+assert.strictEqual(aiGateway.extractOutputTokenLimit(groqOtpmRaw), 1000, 'Should extract OTPM limit 1000');
+assert.strictEqual(aiGateway.extractOutputTokenLimit('Invalid API key'), null, 'Should return null for non-OTPM errors');
+
+console.log(`✅ All ${cases.length} bilingual JEV AI error tests + response formatting + loose JSON + bilingual SYSTEM_PROMPTS + OTPM auto-adjust passed!`);

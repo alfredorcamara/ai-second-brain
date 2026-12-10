@@ -806,13 +806,54 @@ async function chatCompletion(messages, options = {}) {
 }
 
 /**
- * Tratamento de retry, rate-limits e classificação determinística JEV de erros de IA
+ * Extrai o teto de max_tokens/OTPM quando o provedor rejeita a requisição por excesso de tokens de saída.
+ * Ex.: "output tokens per minute (OTPM): Limit 1000, Requested 3500 ... reduce max_tokens"
+ */
+function extractOutputTokenLimit(rawMessage) {
+    const msg = String(rawMessage || '');
+    if (!/output tokens per minute|\botpm\b|reduce max_tokens|expected output tokens exceed|max_tokens.*(?:at most|exceed|limit)/i.test(msg)) {
+        return null;
+    }
+    const m1 = msg.match(/Limit\s+(\d+),\s*Requested\s+(\d+)/i);
+    if (m1) {
+        const limit = parseInt(m1[1], 10);
+        const requested = parseInt(m1[2], 10);
+        if (!isNaN(limit) && limit >= 300 && requested > limit) {
+            return limit;
+        }
+    }
+    const m2 = msg.match(/max_tokens[^0-9]{0,30}(\d+)/i);
+    if (m2) {
+        const limit = parseInt(m2[1], 10);
+        if (!isNaN(limit) && limit >= 300) {
+            return limit;
+        }
+    }
+    return null;
+}
+
+/**
+ * Tratamento de retry, auto-ajuste de max_tokens, rate-limits e classificação determinística JEV de erros de IA
  */
 async function handleChatError(err, messages, options, provider, retryCount, maxRetries) {
     const lang = resolveLang(options.lang);
     const activeModel = options.model || '';
     const rl = extractRateLimitHeaders(err.headers, provider.id);
     if (rl) lastRateLimitInfo = rl;
+
+    // Auto-ajuste automático de max_tokens quando o provedor informa teto OTPM/saída menor que o solicitado
+    const outputLimit = extractOutputTokenLimit(err.message);
+    const currentMaxTokens = options.maxTokens || getConfig().maxTokens || 4096;
+    if (!options._maxTokensAdjusted && outputLimit && currentMaxTokens > outputLimit) {
+        const adjustedMaxTokens = Math.max(256, Math.min(outputLimit - 50, Math.floor(outputLimit * 0.92)));
+        console.warn(`🔧 [AI Gateway] Limite OTPM/saída detectado em ${provider.name} (${activeModel}): Limit=${outputLimit}, Requested=${currentMaxTokens}. Reenviando automaticamente com maxTokens=${adjustedMaxTokens}...`);
+        return chatCompletion(messages, {
+            ...options,
+            maxTokens: adjustedMaxTokens,
+            _maxTokensAdjusted: true,
+            skipCache: true
+        });
+    }
 
     let waitSeconds = Math.pow(2, retryCount + 1) * 2; // 4s, 8s, 16s...
     const retryHeader = err.headers?.['retry-after'];
@@ -1342,5 +1383,6 @@ module.exports = {
     synthesizeSubtopic,
     summarizeSession,
     parseJsonLoose,
+    extractOutputTokenLimit,
     SYSTEM_PROMPTS
 };

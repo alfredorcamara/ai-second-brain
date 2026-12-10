@@ -20,9 +20,9 @@
 - **Context**: Passing large specification documents entirely to the model led to output token exhaustion (`max_tokens`) and repetition loops.
 - **Validated Pattern**: Semantic section routing. Scope and business rules populate `PROJECT.md`. Database schemas, tables, and endpoints populate `ARCHITECTURE.md`. High-density code files should be generated in dedicated calls with clean outputs.
 
-### Lesson: Deterministic AI Error Triage via JEV Engine (402/429/413/Weak Model) & I18N
-- **Context**: AI provider failures (exhausted credits `402`, quota/rate limits `429`, payload/TPM overflow `413`, or malformed JSON/empty responses from smaller models) leaked raw English technical errors into the UI, making root-cause diagnosis unclear.
-- **Validated Pattern**: Every AI inference failure must go through `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, JEV pattern at 0ms/0 tokens), returning `errorCode`, `ruleId`, `decision`, `targetActions`, and user-friendly messages in the project's active language (`PT` or `EN`), keeping the raw error inside collapsible technical details and guiding model/provider switching without losing already-generated files.
+### Lesson: Deterministic AI Error Triage via JEV Engine (402/429/413/OTPM/Weak Model) & Automatic `max_tokens` Scaling
+- **Context**: AI provider failures (exhausted credits `402`, quota/rate limits `429`, free-tier output-tokens-per-minute `OTPM` ceilings whose upsell URLs contain `billing`, or malformed JSON/empty responses from smaller models) leaked raw English errors or falsely accused free-tier models of lacking credits.
+- **Validated Pattern**: Every AI inference failure must go through `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, JEV pattern at 0ms/0 tokens) — stripping URLs before checking billing keywords, evaluating `OTPM/TPM` before credits, and never suggesting the already-active provider. In addition, `ai-gateway.js` must automatically downscale `max_tokens` (~92% of the API-reported ceiling) whenever a provider returns `reduce max_tokens` / `OTPM Limit X, Requested Y`.
 
 ### Lesson: Preserving Original Documents in `SPECS/`
 - **Context**: Briefing documents or PRDs provided at project kickoff risked being forgotten after contract generation.

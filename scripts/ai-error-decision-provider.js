@@ -38,6 +38,24 @@ function shortModelName(model) {
     return str.includes('/') ? str.split('/').pop() : str;
 }
 
+function formatAlternativeProviders(activeProviderId, lang) {
+    const isEn = lang === 'en';
+    const candidates = [
+        { id: 'gemini', pt: 'Google Gemini', en: 'Google Gemini' },
+        { id: 'groq', pt: 'Groq', en: 'Groq' },
+        { id: 'openrouter', pt: 'OpenRouter gratuito', en: 'OpenRouter free tier' },
+        { id: 'ollama', pt: 'Ollama local', en: 'local Ollama' }
+    ].filter(c => c.id !== activeProviderId);
+    const list = candidates.slice(0, 3).map(c => (isEn ? c.en : c.pt));
+    if (list.length <= 1) return list[0] || '';
+    const last = list.pop();
+    return isEn ? `${list.join(', ')}, or ${last}` : `${list.join(', ')} ou ${last}`;
+}
+
+function stripUrls(text) {
+    return String(text || '').replace(/https?:\/\/\S+/gi, '');
+}
+
 /**
  * AiErrorDecisionProvider: Motor JEV dedicado à triagem de erros de inferência de IA.
  * Fluxo: ESTADO TIPADO -> IDENTIFICAR -> DECIDIR -> VALIDAR
@@ -211,9 +229,53 @@ class AiErrorDecisionProvider extends IDecisionProvider {
             });
         }
 
-        // 4. Créditos / saldo esgotados (402 ou billing/insufficient_quota)
+        // 4. Payload / contexto / limite TPM ou OTPM do modelo (avaliado ANTES de créditos para evitar falso positivo em URLs de upsell)
+        const rawNoUrls = stripUrls(rawMessage);
+        const altProviders = formatAlternativeProviders(providerId, lang);
+        const isOutputOrTpmLimit = /output tokens per minute|\botpm\b|reduce max_tokens|expected output tokens exceed|tokens per minute.*limit.*requested/i.test(rawNoUrls);
+        const isContextOrPayloadTooLarge = statusCode === 413 || isOutputOrTpmLimit ||
+            /request too large|payload too large|context[_ ]?length[_ ]?exceeded|maximum context length|too many tokens|prompt is too long|reduce the length|input.*too large/i.test(rawNoUrls);
+
+        if (isContextOrPayloadTooLarge) {
+            const limitMatch = rawNoUrls.match(/Limit\s+(\d+),\s*Requested\s+(\d+)/i);
+            const limitDetailEn = limitMatch ? ` (model limit: ${limitMatch[1]} tokens, requested: ${limitMatch[2]})` : '';
+            const limitDetailPt = limitMatch ? ` (limite do modelo: ${limitMatch[1]} tokens, solicitado: ${limitMatch[2]})` : '';
+
+            return buildResult({
+                decision: 'SWITCH_MODEL',
+                errorCode: 'CONTEXT_OR_PAYLOAD_TOO_LARGE',
+                ruleId: isOutputOrTpmLimit
+                    ? 'JEV-ERR-OTPM-LIMIT'
+                    : (statusCode === 413 ? 'JEV-ERR-CONTEXT-413' : 'JEV-ERR-CONTEXT-LIMIT'),
+                confidence: 0.98,
+                rationale: `Request exceeded context window or per-minute token limit (TPM/OTPM) for ${model || providerName}.`,
+                icon: '📦',
+                httpStatus: statusCode === 413 ? 413 : 400,
+                targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
+                flags: { isContextLimit: true, isRateLimit: statusCode === 413 || isOutputOrTpmLimit },
+                title: isEn
+                    ? (isOutputOrTpmLimit
+                        ? `Token-per-minute limit reached on ${modelLabel}`
+                        : `Request too large for ${modelLabel}`)
+                    : (isOutputOrTpmLimit
+                        ? `Limite de tokens por minuto atingido em ${modelLabel}`
+                        : `Contexto grande demais para ${modelLabel}`),
+                message: isEn
+                    ? (isOutputOrTpmLimit
+                        ? `On ${providerName}'s current/free tier, model ${modelLabel} has a lower per-minute token limit${limitDetailEn}. You do NOT need to add credits if you don't want to.`
+                        : `The project context and research prompt exceeded the token limit allowed by ${modelLabel} on ${providerName}${limitDetailEn}.`)
+                    : (isOutputOrTpmLimit
+                        ? `No plano atual/gratuito de ${providerName}, o modelo ${modelLabel} possui um teto menor de tokens por minuto${limitDetailPt}. Você NÃO precisa adicionar créditos se não quiser.`
+                        : `O contexto do projeto e o prompt da pesquisa excederam o limite de tokens permitido por ${modelLabel} em ${providerName}${limitDetailPt}.`),
+                hint: isEn
+                    ? `Wait a few seconds and click Try Again, or switch to another model in ${providerName} with a higher token limit (or ${altProviders}) in AI Settings. Already generated files are saved.`
+                    : `Aguarde alguns segundos e clique em Tentar Novamente, ou escolha outro modelo em ${providerName} com limite maior (ou ${altProviders}) nas Configurações de IA. Os arquivos já gerados continuam salvos.`
+            });
+        }
+
+        // 5. Créditos / saldo esgotados (402 ou billing real — ignorando URLs de upsell do provedor)
         const isInsufficientCredits = statusCode === 402 ||
-            /insufficient[_ ]?(quota|credit|credits|balance|funds)|credit balance is too low|exceeded your current quota|billing|payment required|out of credits|more credits|can only afford|sem cr[ée]ditos|cr[ée]ditos esgotados/i.test(rawMessage);
+            /insufficient[_ ]?(quota|credit|credits|balance|funds)|credit balance is too low|exceeded your current quota|check your plan and billing|billing details|payment required|out of credits|more credits|can only afford|sem cr[ée]ditos|cr[ée]ditos esgotados/i.test(rawNoUrls);
 
         if (isInsufficientCredits) {
             return buildResult({
@@ -230,38 +292,11 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                     ? `Insufficient credits or quota on ${providerName}`
                     : `Créditos ou cota esgotados em ${providerName}`,
                 message: isEn
-                    ? `Your ${providerName} account does not have enough credits or active quota to run ${modelLabel}.`
+                    ? `Your ${providerName} account does not have enough credits or active billing quota to run ${modelLabel}.`
                     : `Sua conta em ${providerName} não possui créditos ou cota ativa suficiente para executar ${modelLabel}.`,
                 hint: isEn
-                    ? 'Add credits to your provider account, or switch to another model/provider (e.g., Google Gemini, Groq, OpenRouter free tier, or local Ollama) in AI Settings. Already generated files will be reused.'
-                    : 'Adicione créditos na sua conta do provedor ou alterne para outro modelo/provedor (ex.: Google Gemini, Groq, OpenRouter gratuito ou Ollama local) nas Configurações de IA. Os arquivos já gerados serão reaproveitados.'
-            });
-        }
-
-        // 5. Payload / contexto grande demais para o modelo ou limite TPM do plano
-        const isContextOrPayloadTooLarge = statusCode === 413 ||
-            /request too large|payload too large|context[_ ]?length[_ ]?exceeded|maximum context length|too many tokens|prompt is too long|reduce the length|input.*too large|tokens per minute.*limit.*requested/i.test(rawMessage);
-
-        if (isContextOrPayloadTooLarge) {
-            return buildResult({
-                decision: 'SWITCH_MODEL',
-                errorCode: 'CONTEXT_OR_PAYLOAD_TOO_LARGE',
-                ruleId: statusCode === 413 ? 'JEV-ERR-CONTEXT-413' : 'JEV-ERR-CONTEXT-LIMIT',
-                confidence: 0.97,
-                rationale: `Request exceeded context window or per-minute token limit for ${model || providerName}.`,
-                icon: '📦',
-                httpStatus: statusCode === 413 ? 413 : 400,
-                targetActions: ['OPEN_AI_SETTINGS', 'RETRY_RESEARCH'],
-                flags: { isContextLimit: true, isRateLimit: statusCode === 413 },
-                title: isEn
-                    ? `Request too large for ${modelLabel}`
-                    : `Contexto grande demais para ${modelLabel}`,
-                message: isEn
-                    ? `The project context and research prompt exceeded the token limit allowed by ${modelLabel} on ${providerName} (very common on smaller models or free tiers).`
-                    : `O contexto do projeto e o prompt da pesquisa excederam o limite de tokens permitido por ${modelLabel} em ${providerName} (muito comum em modelos menores ou planos gratuitos).`,
-                hint: isEn
-                    ? 'Switch to a model with a larger context/token limit in AI Settings (such as Gemini Flash or a larger tier model) and resume.'
-                    : 'Troque para um modelo com janela de contexto/limite de tokens maior nas Configurações de IA (como Gemini Flash ou outro modelo recomendado) e retome.'
+                    ? `Add credits to your ${providerName} account, or switch to another model/provider (e.g., ${altProviders}) in AI Settings. Already generated files will be reused.`
+                    : `Adicione créditos na sua conta de ${providerName} ou alterne para outro modelo/provedor (ex.: ${altProviders}) nas Configurações de IA. Os arquivos já gerados serão reaproveitados.`
             });
         }
 

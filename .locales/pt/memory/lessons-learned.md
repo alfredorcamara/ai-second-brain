@@ -20,9 +20,9 @@
 - **Contexto**: Documentos de especificação extensos passados inteiramente para o modelo geravam estouro de tokens de saída (`max_tokens`) e loops de repetição.
 - **Padrão Correto**: Roteamento semântico de seções. Escopo e regras de negócio alimentam o `PROJECT.md`. Esquemas de banco, tabelas e endpoints alimentam `ARCHITECTURE.md`. Arquivos com código de alta densidade devem ser gerados em chamadas dedicadas com retorno limpo.
 
-### Lição: Triagem Determinística de Erros de IA via Motor JEV (402/429/413/Modelo Fraco) e I18N
-- **Contexto**: Falhas de provedores de IA (créditos esgotados `402`, cota/rate limit `429`, payload/TPM excedido `413`, ou JSON malformado/resposta vazia de modelos menores) vazavam mensagens técnicas cruas em inglês para a interface, dificultando o diagnóstico pelo usuário.
-- **Padrão Correto**: Toda falha de inferência de IA deve passar pelo `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, padrão JEV em 0ms/0 tokens), retornando `errorCode`, `ruleId`, `decision`, `targetActions` e mensagens amigáveis no idioma ativo do projeto (`PT` ou `EN`), preservando o erro bruto apenas nos detalhes técnicos recolhíveis e guiando a troca de modelo/provedor sem perda dos arquivos já gerados.
+### Lição: Triagem Determinística de Erros de IA via Motor JEV (402/429/413/OTPM/Modelo Fraco) e Auto-Ajuste de `max_tokens`
+- **Contexto**: Falhas de provedores de IA (créditos esgotados `402`, cota/rate limit `429`, teto de tokens de saída por minuto `OTPM` em planos gratuitos com URLs de upsell contendo `billing`, ou JSON malformado/resposta vazia de modelos menores) vazavam mensagens técnicas cruas em inglês ou confundiam limites gratuitos com falta de créditos.
+- **Padrão Correto**: Toda falha de inferência de IA deve passar pelo `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, padrão JEV em 0ms/0 tokens) — removendo URLs antes de checar termos de cobrança, priorizando `OTPM/TPM` antes de créditos e nunca sugerindo o provedor já ativo. Além disso, o `ai-gateway.js` deve aplicar **auto-ajuste automático de `max_tokens`** (~92% do limite reportado pela API) quando receber `reduce max_tokens` / `OTPM Limit X, Requested Y`.
 
 ### Lição: Preservação de Documentos de Origem em `SPECS/`
 - **Contexto**: Documentos de briefing ou PRDs fornecidos no início do projeto corriam o risco de ser esquecidos após a geração dos contratos.

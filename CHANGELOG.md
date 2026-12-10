@@ -13,7 +13,8 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 - **Motor JEV de Triagem de Erros de IA (`scripts/ai-error-decision-provider.js`)**:
   - Criado `AiErrorDecisionProvider extends IDecisionProvider` (0ms, zero tokens, 100% determinístico) para classificar erros de provedores de IA em regras auditáveis (`JEV-ERR-CREDITS-402`, `JEV-ERR-QUOTA-DAILY`, `JEV-ERR-RATE-LIMIT-429`, `JEV-ERR-CONTEXT-413`, `JEV-ERR-WEAK-MODEL-JSON`, `JEV-ERR-WEAK-MODEL-EMPTY`, `JEV-ERR-AUTH-401`, `JEV-ERR-MODEL-404`, `JEV-ERR-PROVIDER-5XX`, `JEV-ERR-NETWORK-OLLAMA`, `JEV-ERR-TIMEOUT-408`).
   - Mensagens amigáveis, títulos e sugestões de ação sempre resolvidos no idioma configurado no projeto (**PT** ou **EN**), sem vazar mensagens cruas em inglês das APIs externas.
-- **Resiliência para Modelos Menores no Research Lab (`scripts/ai-gateway.js` e `scripts/research-engine.js`)**:
+- **Resiliência para Modelos Menores & Auto-Ajuste de `max_tokens` (`scripts/ai-gateway.js` e `scripts/research-engine.js`)**:
+  - **Auto-ajuste automático de `max_tokens`**: quando o provedor rejeita a chamada por limite de tokens de saída por minuto (`OTPM` / `reduce max_tokens`, ex.: `Limit 1000, Requested 3500` em planos gratuitos como Groq), o Gateway detecta o limite informado pela API e reenvia automaticamente com `max_tokens` reduzido (~92% do teto, mínimo 256), concluindo a síntese sem interromper a pesquisa nem exigir créditos pagos.
   - `decomposeResearchTopic` atualizado para usar `parseJsonLoose`, validação estrutural e **1 tentativa automática de reparo** antes de sinalizar falha de capacidade do modelo (`WEAK_MODEL_OUTPUT`).
   - `synthesizeSubtopic` e `refineResearchPrompt` validam conteúdo mínimo para impedir gravação de arquivos `.md` vazios ou truncados.
   - Limpeza automática de metadados de erro antigo (`lastError`, `lastErrorCode`, `lastRuleId`, `failedAt`) no `_meta.json` quando a pesquisa é concluída com sucesso.
