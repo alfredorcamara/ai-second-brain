@@ -18,6 +18,12 @@ const aiGateway = require('./scripts/ai-gateway');
 const researchEngine = require('./scripts/research-engine');
 const i18nCli = require('./scripts/i18n-cli');
 const localeDocsManager = require('./scripts/locale-docs-manager');
+const { formatAiErrorResponse, resolveLang } = require('./scripts/ai-error-decision-provider');
+
+function getRequestLang(req, body) {
+    const candidate = (body && body.lang) || (req && req.headers && req.headers['x-brain-lang']) || null;
+    return resolveLang(candidate);
+}
 
 const INITIAL_PORT = parseInt(process.env.PORT, 10) || 3333;
 
@@ -1932,25 +1938,29 @@ External repository linked to AI Second Brain.
 
     // API: Test AI Connection & Fetch Models (Live BYOK Ping)
     if (pathname === '/api/ai/test' && req.method === 'POST') {
+        let reqLang = getRequestLang(req);
+        let reqBody = {};
         try {
-            const body = await readJsonBody(req);
+            reqBody = await readJsonBody(req);
+            reqLang = getRequestLang(req, reqBody);
             const result = await getAiGateway().testConnection({
-                provider: body.provider,
-                apiKey: body.apiKey,
-                baseUrl: body.baseUrl,
-                model: body.model
+                provider: reqBody.provider,
+                apiKey: reqBody.apiKey,
+                baseUrl: reqBody.baseUrl,
+                model: reqBody.model,
+                lang: reqLang
             });
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify(result));
         } catch (err) {
-            const statusCode = err.statusCode || 400;
-            res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-                success: false,
-                error: err.message,
-                statusCode,
-                quotaExceeded: !!err.quotaExceeded
-            }));
+            const formatted = formatAiErrorResponse(err, {
+                lang: reqLang,
+                stage: 'test-connection',
+                provider: reqBody.provider,
+                model: reqBody.model
+            });
+            res.writeHead(formatted.statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(formatted.body));
         }
         return;
     }
@@ -1984,14 +1994,18 @@ External repository linked to AI Second Brain.
 
     // API: Refine Research Prompt with AI
     if (pathname === '/api/ai/refine-prompt' && req.method === 'POST') {
+        let reqLang = getRequestLang(req);
         try {
             const body = await readJsonBody(req);
+            reqLang = getRequestLang(req, body);
             const userText = (body.text || body.prompt || '').trim();
             const projectName = (body.project || body.projectName || '').trim();
 
             if (!userText) {
                 res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Texto da pesquisa é obrigatório.' }));
+                res.end(JSON.stringify({
+                    error: reqLang === 'en' ? 'Research text is required.' : 'Texto da pesquisa é obrigatório.'
+                }));
                 return;
             }
 
@@ -2017,7 +2031,7 @@ External repository linked to AI Second Brain.
 
             console.log(`🧠 [Research Lab] Refinando prompt para projeto '${projectName || 'global'}' (${userText.length} chars)`);
 
-            const result = await getAiGateway().refineResearchPrompt(userText, projectContext);
+            const result = await getAiGateway().refineResearchPrompt(userText, projectContext, { lang: reqLang });
 
             console.log(`✅ [Research Lab] Prompt refinado — ${result.usage.total_tokens || '?'} tokens usados`);
 
@@ -2032,32 +2046,35 @@ External repository linked to AI Second Brain.
             }));
 
         } catch (err) {
-            console.error('❌ [Research Lab] Erro no refinamento:', err.message);
-            const status = err.statusCode === 429 || err.quotaExceeded ? 429 : (err.statusCode || 500);
-            res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-                success: false,
-                error: err.message,
-                quotaExceeded: status === 429 || !!err.quotaExceeded,
-                isRateLimit: status === 429 || !!err.isRateLimit,
-                statusCode: status,
-                retryAfter: err.retryAfter || null,
-                providerName: err.providerName || null
-            }));
+            console.error('❌ [Research Lab] Erro no refinamento:', err.rawError || err.message);
+            const cfg = getAiGateway().getConfig();
+            const formatted = formatAiErrorResponse(err, {
+                lang: reqLang,
+                stage: 'refine',
+                provider: cfg.provider,
+                providerName: cfg.providerName,
+                model: cfg.model
+            });
+            res.writeHead(formatted.statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(formatted.body));
         }
         return;
     }
 
     // API: Decompose Research Topic into Sub-topics
     if (pathname === '/api/ai/decompose' && req.method === 'POST') {
+        let reqLang = getRequestLang(req);
         try {
             const body = await readJsonBody(req);
+            reqLang = getRequestLang(req, body);
             const definition = (body.definition || body.prompt || body.text || '').trim();
             const projectName = (body.project || body.projectName || '').trim();
 
             if (!definition) {
                 res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Definição da pesquisa é obrigatória.' }));
+                res.end(JSON.stringify({
+                    error: reqLang === 'en' ? 'Research definition is required.' : 'Definição da pesquisa é obrigatória.'
+                }));
                 return;
             }
 
@@ -2082,7 +2099,7 @@ External repository linked to AI Second Brain.
 
             console.log(`🔬 [Research Lab] Decompondo tópico para '${projectName || 'global'}'`);
 
-            const result = await getAiGateway().decomposeResearchTopic(definition, projectContext);
+            const result = await getAiGateway().decomposeResearchTopic(definition, projectContext, { lang: reqLang });
 
             console.log(`✅ [Research Lab] ${result.subtopics.length} sub-tópicos identificados`);
 
@@ -2096,18 +2113,17 @@ External repository linked to AI Second Brain.
                 usage: result.usage
             }));
         } catch (err) {
-            console.error('❌ [Research Lab] Erro na decomposição:', err.message);
-            const status = err.statusCode === 429 || err.quotaExceeded ? 429 : (err.statusCode || 500);
-            res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-                success: false,
-                error: err.message,
-                quotaExceeded: status === 429 || !!err.quotaExceeded,
-                isRateLimit: status === 429 || !!err.isRateLimit,
-                statusCode: status,
-                retryAfter: err.retryAfter || null,
-                providerName: err.providerName || null
-            }));
+            console.error('❌ [Research Lab] Erro na decomposição:', err.rawError || err.message);
+            const cfg = getAiGateway().getConfig();
+            const formatted = formatAiErrorResponse(err, {
+                lang: reqLang,
+                stage: 'decompose',
+                provider: cfg.provider,
+                providerName: cfg.providerName,
+                model: cfg.model
+            });
+            res.writeHead(formatted.statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(formatted.body));
         }
         return;
     }
@@ -2376,12 +2392,16 @@ External repository linked to AI Second Brain.
             }
 
             const body = await readJsonBody(req);
+            const reqLang = getRequestLang(req, body);
+            const isEn = reqLang === 'en';
             const topic = (body.topic || '').trim();
             const definition = (body.definition || '').trim();
 
             if (!topic || !definition) {
                 res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Tópico e definição são obrigatórios.' }));
+                res.end(JSON.stringify({
+                    error: isEn ? 'Topic and definition are required.' : 'Tópico e definição são obrigatórios.'
+                }));
                 return;
             }
 
@@ -2395,7 +2415,11 @@ External repository linked to AI Second Brain.
 
             if (fs.existsSync(researchDir)) {
                 res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: `Já existe uma pesquisa '${slug}' neste projeto.` }));
+                res.end(JSON.stringify({
+                    error: isEn
+                        ? `A research lab '${slug}' already exists in this project.`
+                        : `Já existe uma pesquisa '${slug}' neste projeto.`
+                }));
                 return;
             }
 
@@ -2409,6 +2433,7 @@ External repository linked to AI Second Brain.
             const meta = {
                 topic,
                 definition,
+                language: reqLang,
                 status: 'created',
                 created: now,
                 lastUpdated: now,
@@ -2419,8 +2444,10 @@ External repository linked to AI Second Brain.
             };
             fs.writeFileSync(path.join(researchDir, '_meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
 
-            // Create initial OVERVIEW.md
-            const overviewMd = `# 🔬 ${topic}\n\n> Pesquisa criada em ${new Date().toLocaleDateString('pt-BR')}\n> Projeto: **${projectName}**\n\n## Definição\n\n${definition}\n\n## Status: 🟡 Aguardando pesquisa\n\n---\n\n*Os arquivos de conhecimento serão gerados aqui conforme a pesquisa avançar.*\n`;
+            // Create initial OVERVIEW.md in the project's active language
+            const overviewMd = isEn
+                ? `# 🔬 ${topic}\n\n> Research created on ${new Date().toLocaleDateString('en-US')}\n> Project: **${projectName}**\n\n## Definition\n\n${definition}\n\n## Status: 🟡 Awaiting research\n\n---\n\n*Knowledge files will be generated here as the research progresses.*\n`
+                : `# 🔬 ${topic}\n\n> Pesquisa criada em ${new Date().toLocaleDateString('pt-BR')}\n> Projeto: **${projectName}**\n\n## Definição\n\n${definition}\n\n## Status: 🟡 Aguardando pesquisa\n\n---\n\n*Os arquivos de conhecimento serão gerados aqui conforme a pesquisa avançar.*\n`;
             fs.writeFileSync(path.join(researchDir, 'OVERVIEW.md'), overviewMd, 'utf-8');
 
             // Update vault snapshot
@@ -2515,6 +2542,7 @@ External repository linked to AI Second Brain.
 
     // API: Run Research Execution (Etapa 3 - Autônoma)
     if (pathname.startsWith('/api/projects/') && pathname.includes('/research/') && pathname.endsWith('/run') && req.method === 'POST') {
+        const reqLang = getRequestLang(req);
         try {
             const parts = pathname.split('/');
             const projectName = decodeURIComponent(parts[3] || '');
@@ -2527,7 +2555,7 @@ External repository linked to AI Second Brain.
             const currentResearchEngine = require('./scripts/research-engine');
             const result = await currentResearchEngine.runResearchLab(projectName, researchSlug, (progress) => {
                 broadcastEvent('research-progress', { project: projectName, slug: researchSlug, ...progress, time: Date.now() });
-            });
+            }, { lang: reqLang });
 
             // Atualiza o snapshot do Vault após geração dos novos arquivos
             delete require.cache[require.resolve('./scripts/scan-vault')];
@@ -2540,18 +2568,17 @@ External repository linked to AI Second Brain.
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify(result));
         } catch (err) {
-            console.error('❌ [Research Lab] Erro na execução da pesquisa:', err.message);
-            const status = err.statusCode === 429 || err.quotaExceeded ? 429 : (err.statusCode || 500);
-            res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-                success: false,
-                error: err.message,
-                statusCode: status,
-                quotaExceeded: status === 429 || !!err.quotaExceeded,
-                isRateLimit: status === 429 || !!err.isRateLimit,
-                retryAfter: err.retryAfter || null,
-                providerName: err.providerName || null
-            }));
+            console.error('❌ [Research Lab] Erro na execução da pesquisa:', err.rawError || err.message);
+            const cfg = getAiGateway().getConfig();
+            const formatted = formatAiErrorResponse(err, {
+                lang: reqLang,
+                stage: 'research-run',
+                provider: cfg.provider,
+                providerName: cfg.providerName,
+                model: cfg.model
+            });
+            res.writeHead(formatted.statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(formatted.body));
         }
         return;
     }

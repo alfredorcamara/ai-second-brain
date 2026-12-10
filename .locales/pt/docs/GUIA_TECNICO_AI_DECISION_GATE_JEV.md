@@ -360,6 +360,12 @@ No módulo [`scripts/quickstart-grill.js`](../scripts/quickstart-grill.js), quan
    Se o usuário disser *"adicione a coluna cpf na tabela de clientes"*, o motor classifica a intenção em 0ms como `ARCHITECTURE_DATA` (`targetDocs: ['ARCHITECTURE.md']`).  
    Apenas o arquivo de arquitetura é modificado, blindando `PROJECT.md` e `CURRENT_STATE.md` contra poluição cruzada.
 
+### 3. O Caso Real no Classificador Unificado de Erros de IA (Research Lab & AI Gateway):
+No módulo [`scripts/ai-error-decision-provider.js`](../scripts/ai-error-decision-provider.js), a classe `AiErrorDecisionProvider` estende `IDecisionProvider` para triar falhas de provedores de IA em **0ms e zero tokens** (justamente quando o LLM falhou e não pode diagnosticar a si mesmo):
+- Classifica o estado tipado (`statusCode`, `rawMessage`, `provider`, `model`, `retryAfter`, `stage`) em regras auditáveis (`JEV-ERR-CREDITS-402`, `JEV-ERR-QUOTA-DAILY`, `JEV-ERR-CONTEXT-413`, `JEV-ERR-WEAK-MODEL-JSON`, `JEV-ERR-AUTH-401`, `JEV-ERR-NETWORK-OLLAMA`, etc.).
+- Retorna decisão acionável (`ADD_CREDITS`, `SWITCH_MODEL`, `CHECK_API_KEY`, `RETRY_BACKOFF`, `RETRY_NOW`), `targetActions` para o Cockpit exibir os botões corretos e mensagens amigáveis bilíngues (**PT ⇄ EN**).
+- Validado por suite determinística offline em [`scripts/test-ai-error-jev.js`](../scripts/test-ai-error-jev.js).
+
 ---
 
 ## 6. Parte 5: Prompts Prontos para Usar no Chat da sua IDE

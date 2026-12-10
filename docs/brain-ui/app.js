@@ -9590,29 +9590,36 @@ async function triggerAiRefinePrompt() {
     }
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch('/api/ai/refine-prompt', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
             body: JSON.stringify({
                 prompt: rawPrompt,
                 projectName: currentProject,
-                topic: topic
+                topic: topic,
+                lang: uiLang
             })
         });
 
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const errObj = new Error(errData.error || 'Falha ao consultar a API de IA.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!errData.isRateLimit || !!errData.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = errData.retryAfter;
-            errObj.providerName = errData.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                errData,
+                'Falha ao consultar a API de IA.',
+                'Failed to query the AI API.'
+            );
             markAiInferenceError(errObj, { context: 'refine-prompt' });
-            if (res.status === 429 || errData.quotaExceeded) {
-                showQuotaExceededModal(errData.error);
+            if (res.status === 429 || res.status === 402 || errData.quotaExceeded) {
+                showQuotaExceededModal(errObj);
                 if (statusEl) {
-                    statusEl.innerHTML = `<span class="status-dot" style="background:#f59e0b"></span> Cota de IA Esgotada!`;
+                    statusEl.innerHTML = renderFriendlyAiErrorCard(errObj, {
+                        onRetryClick: 'triggerAiRefinePrompt()'
+                    });
                 }
                 return;
             }
@@ -9634,10 +9641,13 @@ async function triggerAiRefinePrompt() {
         showSecondBrainToast('✨ Briefing enriquecido pela IA com base nos contratos do projeto!');
 
     } catch (err) {
-        alert('Erro ao refinar com IA: ' + err.message);
+        const friendly = normalizeClientAiError(err);
         if (statusEl) {
-            statusEl.innerHTML = `<span class="status-dot" style="background:#ef4444"></span> Erro: ${escapeHtml(err.message)}`;
+            statusEl.innerHTML = renderFriendlyAiErrorCard(friendly, {
+                onRetryClick: 'triggerAiRefinePrompt()'
+            });
         }
+        showToast(`${friendly.icon} ${friendly.title}`, 'error', 6500);
     } finally {
         if (btn) {
             btn.classList.remove('loading');
@@ -9686,23 +9696,33 @@ async function triggerPreviewDecompose() {
     }
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch('/api/ai/decompose', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, definition })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
+            body: JSON.stringify({ topic, definition, projectName: currentProject, lang: uiLang })
         });
 
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const errObj = new Error(errData.error || 'Erro na decomposição.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!errData.isRateLimit || !!errData.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = errData.retryAfter;
-            errObj.providerName = errData.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                errData,
+                'Erro na decomposição.',
+                'Error decomposing topic.'
+            );
             markAiInferenceError(errObj, { context: 'decompose' });
-            if (res.status === 429 || errData.quotaExceeded) {
-                showQuotaExceededModal(errData.error);
+            if (res.status === 429 || res.status === 402 || errData.quotaExceeded) {
+                showQuotaExceededModal(errObj);
+                if (resultsContainer) {
+                    resultsContainer.innerHTML = renderFriendlyAiErrorCard(errObj, {
+                        onRetryClick: 'triggerPreviewDecompose()'
+                    });
+                    resultsContainer.style.display = 'block';
+                }
                 return;
             }
             throw errObj;
@@ -9735,7 +9755,14 @@ async function triggerPreviewDecompose() {
         showSecondBrainToast(`🔮 ${subtopics.length} subtópicos mapeados em duas camadas!`);
 
     } catch (err) {
-        alert('Erro ao decompor tópicos: ' + err.message);
+        const friendly = normalizeClientAiError(err);
+        if (resultsContainer) {
+            resultsContainer.innerHTML = renderFriendlyAiErrorCard(friendly, {
+                onRetryClick: 'triggerPreviewDecompose()'
+            });
+            resultsContainer.style.display = 'block';
+        }
+        showToast(`${friendly.icon} ${friendly.title}`, 'error', 6500);
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -9771,10 +9798,14 @@ async function submitCreateResearch(e) {
     }
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/research`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, definition })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
+            body: JSON.stringify({ topic, definition, lang: uiLang })
         });
 
         if (!res.ok) {
@@ -9886,24 +9917,29 @@ async function triggerPvAiRefine() {
     }
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch('/api/ai/refine-prompt', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
             body: JSON.stringify({
                 prompt: promptText,
                 projectName: currentProject,
-                topic: activeResearchSlug
+                topic: activeResearchSlug,
+                lang: uiLang
             })
         });
 
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const errObj = new Error(errData.error || 'Falha ao refinar com IA.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!errData.isRateLimit || !!errData.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = errData.retryAfter;
-            errObj.providerName = errData.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                errData,
+                'Falha ao refinar com IA.',
+                'Failed to refine with AI.'
+            );
             markAiInferenceError(errObj, { context: 'definition-refine' });
             throw errObj;
         }
@@ -9914,7 +9950,11 @@ async function triggerPvAiRefine() {
             showSecondBrainToast('✨ Definição refinada pela IA com sucesso!');
         }
     } catch (err) {
-        alert('Erro ao refinar com IA: ' + err.message);
+        const friendly = normalizeClientAiError(err);
+        showToast(`${friendly.icon} ${friendly.title}: ${friendly.message}`, 'error', 7500);
+        if (friendly.quotaExceeded || friendly.isRateLimit) {
+            showQuotaExceededModal(friendly);
+        }
     } finally {
         if (btn) {
             btn.classList.remove('loading');
@@ -10283,18 +10323,20 @@ async function startLiveResearchFromModal(slug, topic) {
 
     // Dispara a chamada ao servidor
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch(`/api/projects/${encodeURIComponent(proj)}/research/${encodeURIComponent(slug)}/run`, {
-            method: 'POST'
+            method: 'POST',
+            headers: { 'X-Brain-Lang': uiLang }
         });
 
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const errObj = new Error(errData.error || 'Falha ao iniciar motor de pesquisa.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!errData.isRateLimit || !!errData.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = errData.retryAfter;
-            errObj.providerName = errData.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                errData,
+                'Falha ao iniciar motor de pesquisa.',
+                'Failed to start research engine.'
+            );
             markAiInferenceError(errObj, { context: 'research-run' });
             throw errObj;
         }
@@ -10305,16 +10347,43 @@ async function startLiveResearchFromModal(slug, topic) {
 
     } catch (err) {
         console.error('❌ Erro na execução da pesquisa:', err);
-        markAiInferenceError(err, { context: 'research-run' });
+        const friendly = normalizeClientAiError(err);
+        const isEn = getActiveCockpitLang() === 'en';
+        markAiInferenceError(friendly, { context: 'research-run' });
+
+        // Para o spinner do card ativo e marca visualmente como interrompido
+        const activeCard = document.querySelector('#rlLiveListContainer .rl-subtopic-item.live-active');
+        if (activeCard) {
+            activeCard.classList.remove('live-active');
+            activeCard.style.borderColor = 'rgba(239, 68, 68, 0.55)';
+            const idx = activeCard.getAttribute('data-index');
+            const badge = idx ? document.getElementById(`rl-live-badge-${idx}`) : activeCard.querySelector('.rl-live-badge');
+            if (badge) {
+                badge.className = 'rl-live-badge pending';
+                badge.style.color = '#fca5a5';
+                badge.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+                badge.style.background = 'rgba(239, 68, 68, 0.14)';
+                badge.textContent = isEn ? '⚠️ Interrupted' : '⚠️ Interrompido';
+            }
+        }
+        const loadingSubtopicsEl = document.getElementById('rl-live-loading-subtopics');
+        if (loadingSubtopicsEl) {
+            loadingSubtopicsEl.innerHTML = `<div style="color:#fca5a5;">${escapeHtml(friendly.icon)} ${escapeHtml(friendly.title)}</div>`;
+        }
+
         const headline = document.getElementById('rlLiveStatusHeadline');
         const sub = document.getElementById('rlLiveStatusSub');
+        const retryCall = `startLiveResearchFromModal('${escapeHtml(slug)}', '${escapeHtml(effectiveTopic).replace(/'/g, "\\'")}')`;
         if (headline) {
-            headline.innerHTML = `⚠️ <span style="color:#ef4444;">Erro na execução</span>`;
+            headline.innerHTML = `${friendly.icon} <span style="color:#f87171;">${escapeHtml(friendly.title)}</span>`;
         }
         if (sub) {
-            sub.innerHTML = `${escapeHtml(err.message)} <br><button class="btn-rl-action" style="margin-top:8px;" onclick="startLiveResearchFromModal('${escapeHtml(slug)}', '${escapeHtml(effectiveTopic).replace(/'/g, "\\'")}')">🔄 Tentar Novamente</button>`;
+            sub.innerHTML = renderFriendlyAiErrorCard(friendly, {
+                compact: true,
+                onRetryClick: retryCall
+            });
         }
-        showToast('Erro ao executar pesquisa: ' + err.message, 'error', 6000);
+        showToast(`${friendly.icon} ${friendly.title}`, 'error', 7000);
     } finally {
         isResearchRunningLive = false;
     }
@@ -10546,20 +10615,24 @@ async function forceReDecompose(slug, topic, definition) {
     `;
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch('/api/ai/decompose', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, definition })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
+            body: JSON.stringify({ topic, definition, projectName: currentProject, lang: uiLang })
         });
 
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            const errObj = new Error(errData.error || 'Não foi possível decompor este tema.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!errData.isRateLimit || !!errData.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = errData.retryAfter;
-            errObj.providerName = errData.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                errData,
+                'Não foi possível decompor este tema.',
+                'Could not decompose this topic.'
+            );
             markAiInferenceError(errObj, { context: 'decompose-existing' });
             throw errObj;
         }
@@ -10615,11 +10688,11 @@ async function forceReDecompose(slug, topic, definition) {
             </div>
         `;
     } catch (err) {
-        contentEl.innerHTML = `
-            <div style="color:var(--danger); padding:16px;">
-                Erro ao decompor tópicos: ${escapeHtml(err.message)}
-            </div>
-        `;
+        const friendly = normalizeClientAiError(err);
+        const retryCall = `forceReDecompose('${escapeHtml(slug)}', '${escapeHtml(topic).replace(/'/g, "\\'")}', '${escapeHtml(definition).replace(/'/g, "\\'")}')`;
+        contentEl.innerHTML = renderFriendlyAiErrorCard(friendly, {
+            onRetryClick: retryCall
+        });
     }
 }
 
@@ -11549,10 +11622,13 @@ async function testCurrentAiConnection() {
         apiKey = ''; // O backend lerá a chave salva do process.env
     }
 
+    const isEn = getActiveCockpitLang() === 'en';
     if (providerPreset.requiresKey && !apiKey && !isCurrentProvSaved) {
         updateAiTerminalStatus('error', {
             provider,
-            error: `Informe uma API Key para o provedor ${providerPreset.name || provider.toUpperCase()}`
+            error: isEn
+                ? `Please enter an API Key for ${providerPreset.name || provider.toUpperCase()}`
+                : `Informe uma API Key para o provedor ${providerPreset.name || provider.toUpperCase()}`
         });
         keyInput?.focus();
         return;
@@ -11563,10 +11639,14 @@ async function testCurrentAiConnection() {
     updateAiTerminalStatus('testing', { provider });
 
     try {
+        const uiLang = getActiveCockpitLang();
         const res = await fetch('/api/ai/test', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ provider, apiKey, baseUrl, model })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': uiLang
+            },
+            body: JSON.stringify({ provider, apiKey, baseUrl, model, lang: uiLang })
         });
 
         const data = await res.json();
@@ -11578,7 +11658,9 @@ async function testCurrentAiConnection() {
             if (modelCount === 0) {
                 updateAiTerminalStatus('error', {
                     provider,
-                    error: `Conectado, mas nenhum modelo de chat compatível foi detectado para ${providerPreset.name || provider.toUpperCase()}.`
+                    error: isEn
+                        ? `Connected, but no compatible chat models were detected for ${providerPreset.name || provider.toUpperCase()}.`
+                        : `Conectado, mas nenhum modelo de chat compatível foi detectado para ${providerPreset.name || provider.toUpperCase()}.`
                 });
                 return;
             }
@@ -11620,17 +11702,22 @@ async function testCurrentAiConnection() {
                 modelStepTitle.textContent = '3. Modelo de IA';
             }
 
-            const errorMsg = data.error || (data.details ? data.details : `Informe uma API Key para o provedor ${providerPreset.name || provider.toUpperCase()}`);
+            const errObj = buildAiErrorFromResponse(
+                res,
+                data,
+                `Informe uma API Key para o provedor ${providerPreset.name || provider.toUpperCase()}`,
+                `Please enter a valid API Key for ${providerPreset.name || provider.toUpperCase()}`
+            );
 
             updateAiTerminalStatus('error', {
                 provider,
-                error: errorMsg
+                error: errObj.message
             });
 
-            if (data.quotaExceeded || res.status === 429) {
+            if (data.quotaExceeded || res.status === 429 || res.status === 402) {
                 setTimeout(() => {
                     closeAiSettingsModal();
-                    showQuotaExceededModal(data.error);
+                    showQuotaExceededModal(errObj);
                 }, 1200);
             }
         }
@@ -11640,9 +11727,10 @@ async function testCurrentAiConnection() {
             modelStepTitle.textContent = '3. Modelo de IA';
         }
 
+        const friendly = normalizeClientAiError(err);
         updateAiTerminalStatus('error', {
             provider,
-            error: err.message || 'Falha de rede ao conectar'
+            error: friendly.message || (isEn ? 'Network failure while connecting' : 'Falha de rede ao conectar')
         });
     } finally {
         if (btn && !btn.classList.contains('is-testing')) {
@@ -11897,18 +11985,169 @@ async function handleSaveAiSettings(e) {
 let currentAiErrorContext = null;
 let lastAiInferenceError = null;
 
+function getActiveCockpitLang() {
+    if (window.COCKPIT_I18N && window.COCKPIT_I18N.lang) {
+        return window.COCKPIT_I18N.lang === 'en' ? 'en' : 'pt';
+    }
+    try {
+        if (localStorage.getItem('asb-lang') === 'en') return 'en';
+    } catch (_) {}
+    return 'pt';
+}
+
+function buildAiErrorFromResponse(res, errData = {}, fallbackPt = 'Erro ao consultar a IA.', fallbackEn = 'Failed to query AI.') {
+    const isEn = getActiveCockpitLang() === 'en';
+    const msg = errData.error || (isEn ? fallbackEn : fallbackPt);
+    const errObj = new Error(msg);
+    errObj.statusCode = errData.statusCode || res.status;
+    errObj.title = errData.title || null;
+    errObj.hint = errData.hint || null;
+    errObj.icon = errData.icon || '⚠️';
+    errObj.errorCode = errData.errorCode || null;
+    errObj.ruleId = errData.ruleId || null;
+    errObj.decision = errData.decision || null;
+    errObj.targetActions = Array.isArray(errData.targetActions) ? errData.targetActions : null;
+    errObj.rawError = errData.rawError || null;
+    errObj.isRateLimit = res.status === 429 || res.status === 402 || !!errData.isRateLimit || !!errData.quotaExceeded;
+    errObj.quotaExceeded = errObj.isRateLimit;
+    errObj.authError = res.status === 401 || res.status === 403 || !!errData.authError;
+    errObj.isModelNotFound = res.status === 404 || !!errData.isModelNotFound;
+    errObj.isModelQualityIssue = !!errData.isModelQualityIssue;
+    errObj.isContextLimit = res.status === 413 || !!errData.isContextLimit;
+    errObj.isTimeout = res.status === 408 || !!errData.isTimeout;
+    errObj.retryAfter = errData.retryAfter || null;
+    errObj.provider = errData.provider || null;
+    errObj.providerName = errData.providerName || null;
+    errObj.model = errData.model || null;
+    return errObj;
+}
+
+function normalizeClientAiError(err) {
+    const isEn = getActiveCockpitLang() === 'en';
+    const rawMsg = (err && (err.rawError || err.message || err.error)) || String(err || '');
+
+    // Se já veio classificado pelo motor JEV no backend, reutiliza diretamente
+    if (err && err.ruleId && err.title) {
+        return {
+            ...err,
+            message: err.message || rawMsg,
+            title: err.title,
+            hint: err.hint || '',
+            icon: err.icon || '⚠️',
+            targetActions: Array.isArray(err.targetActions) ? err.targetActions : ['OPEN_AI_SETTINGS', 'RETRY_RESEARCH'],
+            rawError: err.rawError || rawMsg
+        };
+    }
+
+    // Fallback determinístico no cliente (ex.: servidor offline / Failed to fetch)
+    const isFetchNetwork = /failed to fetch|networkerror|load failed|err_connection/i.test(rawMsg);
+    if (isFetchNetwork) {
+        return {
+            icon: '🌐',
+            title: isEn ? 'Could not reach the local server' : 'Não foi possível conectar ao servidor local',
+            message: isEn
+                ? 'The connection to the AI Second Brain server was interrupted before the AI finished responding.'
+                : 'A conexão com o servidor local do AI Second Brain foi interrompida antes da IA concluir a resposta.',
+            hint: isEn
+                ? 'Check if the local server is running and click Try Again.'
+                : 'Verifique se o servidor local está em execução e clique em Tentar Novamente.',
+            errorCode: 'CLIENT_NETWORK_ERROR',
+            ruleId: 'JEV-ERR-CLIENT-NETWORK',
+            targetActions: ['RETRY_RESEARCH'],
+            rawError: rawMsg,
+            isNetworkError: true
+        };
+    }
+
+    return {
+        icon: (err && err.icon) || '⚠️',
+        title: (err && err.title) || (isEn ? 'AI execution error' : 'Erro na execução com IA'),
+        message: (err && err.message) || (isEn ? 'An unexpected error occurred while running the AI request.' : 'Ocorreu um erro inesperado ao executar a requisição de IA.'),
+        hint: (err && err.hint) || (isEn
+            ? 'Try again or switch to another model/provider in AI Settings.'
+            : 'Tente novamente ou alterne para outro modelo/provedor nas Configurações de IA.'),
+        errorCode: (err && err.errorCode) || 'UNKNOWN_AI_ERROR',
+        ruleId: (err && err.ruleId) || 'JEV-ERR-CLIENT-FALLBACK',
+        targetActions: (err && Array.isArray(err.targetActions)) ? err.targetActions : ['OPEN_AI_SETTINGS', 'RETRY_RESEARCH'],
+        rawError: rawMsg,
+        isRateLimit: !!(err && (err.isRateLimit || err.quotaExceeded)),
+        quotaExceeded: !!(err && (err.quotaExceeded || err.isRateLimit)),
+        providerName: err && err.providerName,
+        model: err && err.model
+    };
+}
+
+function renderFriendlyAiErrorCard(err, options = {}) {
+    const info = normalizeClientAiError(err);
+    const isEn = getActiveCockpitLang() === 'en';
+    const actions = Array.isArray(info.targetActions) ? info.targetActions : ['OPEN_AI_SETTINGS', 'RETRY_RESEARCH'];
+    const showSettingsBtn = actions.includes('OPEN_AI_SETTINGS');
+    const showRetryBtn = !!options.onRetryClick;
+    const isCompact = !!options.compact;
+
+    const btnSettingsLabel = isEn ? '⚙️ Switch Model / Provider' : '⚙️ Trocar Modelo / Provedor';
+    const btnRetryLabel = isEn ? '🔄 Try Again' : '🔄 Tentar Novamente';
+    const techSummaryLabel = isEn ? 'View technical details' : 'Ver detalhes técnicos';
+
+    const techLines = [
+        info.ruleId ? `Rule: ${info.ruleId}` : '',
+        info.errorCode ? `Code: ${info.errorCode}` : '',
+        info.providerName ? `Provider: ${info.providerName}` : '',
+        info.model ? `Model: ${info.model}` : '',
+        info.rawError ? `Raw: ${info.rawError}` : ''
+    ].filter(Boolean).join('\n');
+
+    return `
+        <div class="rl-jev-error-card" style="background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.32); border-radius:10px; padding:${isCompact ? '12px 14px' : '16px'}; margin-top:8px; text-align:left; color:var(--text-primary);">
+            ${!isCompact ? `
+                <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:13.5px; color:#fca5a5; margin-bottom:6px;">
+                    <span>${escapeHtml(info.icon || '⚠️')}</span>
+                    <span>${escapeHtml(info.title)}</span>
+                </div>
+            ` : ''}
+            <div style="font-size:12.5px; line-height:1.5; color:#f1f5f9;">
+                ${escapeHtml(info.message)}
+            </div>
+            ${info.hint ? `
+                <div style="font-size:12px; line-height:1.45; color:#cbd5e1; margin-top:6px;">
+                    💡 ${escapeHtml(info.hint)}
+                </div>
+            ` : ''}
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
+                ${showSettingsBtn ? `
+                    <button type="button" class="btn-rl-action primary" onclick="openAiSettingsModal()">
+                        ${btnSettingsLabel}
+                    </button>
+                ` : ''}
+                ${showRetryBtn ? `
+                    <button type="button" class="btn-rl-action" onclick="${options.onRetryClick}">
+                        ${btnRetryLabel}
+                    </button>
+                ` : ''}
+            </div>
+            ${techLines ? `
+                <details style="margin-top:10px; font-size:11px; color:var(--text-tertiary);">
+                    <summary style="cursor:pointer; user-select:none;">${techSummaryLabel}</summary>
+                    <pre style="margin:6px 0 0; padding:8px; background:rgba(0,0,0,0.35); border-radius:6px; overflow-x:auto; white-space:pre-wrap; word-break:break-word; font-family:var(--font-mono); font-size:10.5px; color:#94a3b8;">${escapeHtml(techLines)}</pre>
+                </details>
+            ` : ''}
+        </div>
+    `;
+}
+
 function markAiInferenceError(err, options = {}) {
     if (!err) return;
-    const errMsg = (err && (err.message || err.error)) || String(err || 'Erro desconhecido');
+    const isEn = getActiveCockpitLang() === 'en';
+    const errMsg = (err && (err.message || err.error)) || String(err || (isEn ? 'Unknown error' : 'Erro desconhecido'));
     const statusCode = err && (err.statusCode || err.status);
     const isRateLimit = (err && (err.isRateLimit || err.quotaExceeded)) ||
-        statusCode === 429 ||
+        statusCode === 429 || statusCode === 402 ||
         /rate limit|quota|cota|crédito|credit|insufficient_quota|tpm|rpm/i.test(errMsg);
     const isAuth = (err && err.authError) || statusCode === 401 || statusCode === 403 || /api key|unauthorized|chave/i.test(errMsg);
     const isModelNotFound = (err && err.isModelNotFound) || statusCode === 404 || /modelo.*(não está disponível|descontinuado|not found)/i.test(errMsg);
-    const isTimeout = statusCode === 408 || /timeout/i.test(errMsg);
+    const isTimeout = (err && err.isTimeout) || statusCode === 408 || /timeout/i.test(errMsg);
 
-    const activeProvider = (err && (err.providerName || err.provider)) || (window.AI_GATEWAY_CONFIG && (window.AI_GATEWAY_CONFIG.providerName || window.AI_GATEWAY_CONFIG.provider)) || 'Anthropic Claude';
+    const activeProvider = (err && (err.providerName || err.provider)) || (window.AI_GATEWAY_CONFIG && (window.AI_GATEWAY_CONFIG.providerName || window.AI_GATEWAY_CONFIG.provider)) || 'AI';
     const activeModel = (err && err.model) || (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.model) || '';
     const shortModel = (activeModel || '').split('/').pop();
 
@@ -11918,6 +12157,10 @@ function markAiInferenceError(err, options = {}) {
         isAuth,
         isModelNotFound,
         isTimeout,
+        errorCode: err && err.errorCode,
+        ruleId: err && err.ruleId,
+        title: err && err.title,
+        hint: err && err.hint,
         provider: activeProvider,
         providerName: activeProvider,
         model: activeModel,
@@ -11933,9 +12176,11 @@ function markAiInferenceError(err, options = {}) {
     if (btn && isRateLimit) {
         btn.classList.remove('connected', 'unconfigured');
         btn.classList.add('quota-exceeded');
-        btn.title = `⚠️ Cota/Rate Limit (429) esgotado em ${activeProvider}${shortModel ? ' (' + shortModel + ')' : ''}. Clique para abrir as configurações e trocar de modelo ou provedor.`;
+        btn.title = isEn
+            ? `⚠️ Quota/Credits exhausted on ${activeProvider}${shortModel ? ' (' + shortModel + ')' : ''}. Click to open AI Settings and switch model or provider.`
+            : `⚠️ Cota/Créditos esgotados em ${activeProvider}${shortModel ? ' (' + shortModel + ')' : ''}. Clique para abrir as configurações e trocar de modelo ou provedor.`;
         if (label) {
-            label.textContent = `${activeProvider} • ${shortModel || 'Cota Esgotada'}`;
+            label.textContent = `${activeProvider} • ${shortModel || (isEn ? 'Quota Exhausted' : 'Cota Esgotada')}`;
         }
         if (dot) {
             dot.className = 'status-dot live';
@@ -11951,6 +12196,7 @@ function renderAiSettingsQuotaBanner() {
     const banner = document.getElementById('aiSettingsQuotaBanner');
     if (!banner) return;
 
+    const isEn = getActiveCockpitLang() === 'en';
     const btn = document.getElementById('btnAiGatewayModal');
     const hasQuotaExceeded = btn && btn.classList.contains('quota-exceeded');
     const lastErr = lastAiInferenceError || (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.lastError);
@@ -11960,18 +12206,30 @@ function renderAiSettingsQuotaBanner() {
         const textEl = document.getElementById('aiQuotaBannerText');
         const hintEl = document.getElementById('aiQuotaBannerHint');
 
-        const prov = (lastErr && (lastErr.providerName || lastErr.provider)) || window.AI_GATEWAY_CONFIG?.providerName || window.AI_GATEWAY_CONFIG?.provider || 'Anthropic Claude';
+        const prov = (lastErr && (lastErr.providerName || lastErr.provider)) || window.AI_GATEWAY_CONFIG?.providerName || window.AI_GATEWAY_CONFIG?.provider || 'AI';
         const model = (lastErr && lastErr.model) || window.AI_GATEWAY_CONFIG?.model || '';
         const shortModel = model ? model.split('/').pop() : '';
 
         if (titleEl) {
-            titleEl.textContent = `⚠️ Cota de Inferência Esgotada no Modelo ${shortModel ? '"' + shortModel + '"' : 'Ativo'} (Rate Limit 429)`;
+            titleEl.textContent = (lastErr && lastErr.title)
+                ? `⚠️ ${lastErr.title}`
+                : (isEn
+                    ? `⚠️ Inference Quota/Credits Exhausted on Model ${shortModel ? '"' + shortModel + '"' : ''}`
+                    : `⚠️ Cota ou Créditos Esgotados no Modelo ${shortModel ? '"' + shortModel + '"' : 'Ativo'}`);
         }
         if (textEl) {
-            textEl.innerHTML = `Sua chave de API está conectada e autenticada com sucesso, mas o modelo <strong>${escapeHtml(shortModel || model || 'atual')}</strong> atingiu o limite de taxa de requisições ou créditos da <strong>${escapeHtml(prov)}</strong>.`;
+            textEl.innerHTML = (lastErr && lastErr.message)
+                ? escapeHtml(lastErr.message)
+                : (isEn
+                    ? `Your API key is connected, but model <strong>${escapeHtml(shortModel || model || 'active')}</strong> reached its quota or credit limit on <strong>${escapeHtml(prov)}</strong>.`
+                    : `Sua chave de API está conectada, mas o modelo <strong>${escapeHtml(shortModel || model || 'atual')}</strong> atingiu o limite de cota ou créditos em <strong>${escapeHtml(prov)}</strong>.`);
         }
         if (hintEl) {
-            hintEl.innerHTML = `💡 <strong>Como Resolver Agora:</strong> Selecione outro modelo com cota livre no <strong>Passo 3</strong> abaixo ou alterne para outro provedor (Google Gemini, Groq, OpenAI, Ollama Local gratuito ou OpenRouter) no <strong>Passo 1</strong> e clique em <em>Salvar e Ativar ⚡</em>.`;
+            hintEl.innerHTML = (lastErr && lastErr.hint)
+                ? `💡 ${escapeHtml(lastErr.hint)}`
+                : (isEn
+                    ? `💡 <strong>How to fix now:</strong> Pick another model with available quota in <strong>Step 3</strong> below or switch to another provider in <strong>Step 1</strong> and click <em>Save & Activate ⚡</em>.`
+                    : `💡 <strong>Como Resolver Agora:</strong> Selecione outro modelo com cota livre no <strong>Passo 3</strong> abaixo ou alterne para outro provedor no <strong>Passo 1</strong> e clique em <em>Salvar e Ativar ⚡</em>.`);
         }
         banner.style.display = 'flex';
     } else {
@@ -11985,23 +12243,26 @@ function dismissAiSettingsQuotaBanner() {
 }
 
 function showAiErrorModal(err, options = {}) {
-    markAiInferenceError(err, options);
+    const info = normalizeClientAiError(err);
+    const isEn = getActiveCockpitLang() === 'en';
+    markAiInferenceError(info, options);
+
     const modal = document.getElementById('aiErrorModal');
     if (!modal) {
-        alert((err && err.message) || String(err));
+        showToast(`${info.icon} ${info.title}: ${info.message}`, 'error', 7000);
         return;
     }
 
     currentAiErrorContext = options;
 
-    const errMsg = (err && (err.message || err.error)) || String(err || 'Erro desconhecido');
-    const statusCode = err && (err.statusCode || err.status);
-    const isRateLimit = (err && (err.isRateLimit || err.quotaExceeded)) ||
-        statusCode === 429 ||
-        /rate limit|quota|cota|crédito|credit|insufficient_quota|tpm|rpm/i.test(errMsg);
-    const isAuth = (err && err.authError) || statusCode === 401 || statusCode === 403 || /api key|unauthorized|chave/i.test(errMsg);
-    const isModelNotFound = (err && err.isModelNotFound) || statusCode === 404 || /modelo.*(não está disponível|descontinuado|not found)/i.test(errMsg);
-    const isTimeout = statusCode === 408 || /timeout/i.test(errMsg);
+    const statusCode = info.statusCode || (err && (err.statusCode || err.status));
+    const isCredits = info.errorCode === 'INSUFFICIENT_CREDITS' || statusCode === 402;
+    const isRateLimit = info.isRateLimit || info.quotaExceeded || statusCode === 429;
+    const isAuth = info.authError || statusCode === 401 || statusCode === 403;
+    const isModelNotFound = info.isModelNotFound || statusCode === 404;
+    const isWeakModel = !!info.isModelQualityIssue || info.errorCode === 'WEAK_MODEL_OUTPUT';
+    const isContextLimit = !!info.isContextLimit || info.errorCode === 'CONTEXT_OR_PAYLOAD_TOO_LARGE' || statusCode === 413;
+    const isTimeout = !!info.isTimeout || statusCode === 408;
 
     const badgeEl = document.getElementById('aiErrorBadge');
     const titleEl = document.getElementById('aiErrorTitle');
@@ -12012,102 +12273,69 @@ function showAiErrorModal(err, options = {}) {
     const retryText = document.getElementById('aiErrorRetryText');
     const solutionText = document.getElementById('aiErrorSolutionText');
 
-    // Identifica provedor ativo
-    const activeProvider = (err && err.providerName) || (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.provider) || 'Groq Cloud';
-    const activeModel = (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.model) || '';
+    // Identifica provedor e modelo ativos
+    const activeProvider = info.providerName || (window.AI_GATEWAY_CONFIG && (window.AI_GATEWAY_CONFIG.providerName || window.AI_GATEWAY_CONFIG.provider)) || 'AI';
+    const activeModel = info.model || (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.model) || '';
     if (providerEl) {
-        providerEl.textContent = `${activeProvider.toUpperCase()}${activeModel ? ' (' + activeModel + ')' : ''}`;
+        providerEl.textContent = `${String(activeProvider).toUpperCase()}${activeModel ? ' (' + activeModel + ')' : ''}`;
     }
 
-    // Guarda histórico de erro em memória para o modal de configurações
-    lastAiInferenceError = {
-        error: err,
-        isRateLimit,
-        isAuth,
-        isModelNotFound,
-        isTimeout,
-        provider: activeProvider,
-        model: activeModel,
-        message: errMsg,
-        retryAfter: err && err.retryAfter,
-        timestamp: Date.now()
-    };
-
-    if (isRateLimit) {
-        if (badgeEl) {
+    if (badgeEl) {
+        if (isCredits) {
             badgeEl.className = 'qs-badge ai-error-badge warning';
-            badgeEl.textContent = '⚠️ COTA ESGOTADA / RATE LIMIT (429)';
-        }
-        if (titleEl) titleEl.textContent = 'Créditos ou Cota de IA Esgotados';
-        if (subEl) subEl.textContent = 'O provedor de IA atingiu o limite de taxa ou créditos disponíveis para inferência.';
-        if (solutionText) {
-            solutionText.innerHTML = 'Você pode <strong>alternar para outro provedor de IA</strong> (OpenAI, Claude, Ollama local gratuito ou OpenRouter) com 1 clique nas Configurações de IA, ou aguardar a janela de redefinição.';
-        }
-    } else if (isAuth) {
-        if (badgeEl) {
+            badgeEl.textContent = isEn ? '💳 INSUFFICIENT CREDITS (402)' : '💳 CRÉDITOS ESGOTADOS (402)';
+        } else if (isRateLimit) {
             badgeEl.className = 'qs-badge ai-error-badge warning';
-            badgeEl.textContent = '🔑 CHAVE DE API INVÁLIDA (401)';
-        }
-        if (titleEl) titleEl.textContent = 'Falha de Autenticação com a IA';
-        if (subEl) subEl.textContent = 'A chave de API configurada foi recusada pelo provedor ou não possui permissões.';
-        if (solutionText) {
-            solutionText.innerHTML = 'Abra as <strong>Configurações de IA</strong> para verificar ou atualizar a chave da sua conta.';
-        }
-    } else if (isModelNotFound) {
-        if (badgeEl) {
+            badgeEl.textContent = isEn ? '⚠️ QUOTA / RATE LIMIT (429)' : '⚠️ COTA ESGOTADA / RATE LIMIT (429)';
+        } else if (isContextLimit) {
+            badgeEl.className = 'qs-badge ai-error-badge warning';
+            badgeEl.textContent = isEn ? '📦 CONTEXT / TOKEN LIMIT (413)' : '📦 LIMITE DE CONTEXTO / TOKENS (413)';
+        } else if (isWeakModel) {
+            badgeEl.className = 'qs-badge ai-error-badge warning';
+            badgeEl.textContent = isEn ? '🧠 MODEL OUTPUT ISSUE' : '🧠 FALHA DE ESTRUTURA DO MODELO';
+        } else if (isAuth) {
+            badgeEl.className = 'qs-badge ai-error-badge warning';
+            badgeEl.textContent = isEn ? '🔑 INVALID API KEY (401)' : '🔑 CHAVE DE API INVÁLIDA (401)';
+        } else if (isModelNotFound) {
             badgeEl.className = 'qs-badge ai-error-badge';
-            badgeEl.textContent = '🚫 MODELO INDISPONÍVEL (404)';
-        }
-        if (titleEl) titleEl.textContent = 'Modelo de IA Descontinuado ou Inválido';
-        if (subEl) subEl.textContent = 'O modelo selecionado não existe mais no catálogo do provedor.';
-        if (solutionText) {
-            solutionText.innerHTML = 'Abra as <strong>Configurações de IA</strong>, teste a conexão e selecione um modelo ativo da lista dinâmica.';
-        }
-    } else if (isTimeout) {
-        if (badgeEl) {
+            badgeEl.textContent = isEn ? '🚫 MODEL UNAVAILABLE (404)' : '🚫 MODELO INDISPONÍVEL (404)';
+        } else if (isTimeout) {
             badgeEl.className = 'qs-badge ai-error-badge warning';
-            badgeEl.textContent = '⏱️ TIMEOUT DE RESPOSTA (408)';
-        }
-        if (titleEl) titleEl.textContent = 'Tempo Limite da IA Excedido';
-        if (subEl) subEl.textContent = 'O provedor demorou além do limite tolerado para responder à requisição.';
-        if (solutionText) {
-            solutionText.innerHTML = 'Verifique sua conexão ou <strong>alterne para um modelo mais veloz</strong> (ex: Groq, GPT-4o-mini, Haiku).';
-        }
-    } else {
-        if (badgeEl) {
+            badgeEl.textContent = isEn ? '⏱️ REQUEST TIMEOUT (408)' : '⏱️ TIMEOUT DE RESPOSTA (408)';
+        } else {
             badgeEl.className = 'qs-badge ai-error-badge';
-            badgeEl.textContent = '❌ FALHA NO PROVEDOR DE IA';
-        }
-        if (titleEl) titleEl.textContent = 'Falha na Operação com IA';
-        if (subEl) subEl.textContent = 'Ocorreu um erro ao comunicar com a infraestrutura de inteligência artificial.';
-        if (solutionText) {
-            solutionText.innerHTML = 'Você pode tentar novamente ou <strong>abrir as Configurações de IA</strong> para testar a conexão do provedor.';
+            badgeEl.textContent = isEn ? '❌ AI PROVIDER ERROR' : '❌ FALHA NO PROVEDOR DE IA';
         }
     }
 
+    if (titleEl) titleEl.textContent = info.title;
+    if (subEl) subEl.textContent = info.message;
+    if (solutionText) {
+        solutionText.textContent = info.hint || (isEn
+            ? 'Open AI Settings to switch model or provider, or try again.'
+            : 'Abra as Configurações de IA para trocar de modelo ou provedor, ou tente novamente.');
+    }
     if (reasonEl) {
-        reasonEl.textContent = errMsg;
+        reasonEl.textContent = info.ruleId
+            ? `[${info.ruleId}] ${info.rawError || info.message}`
+            : (info.rawError || info.message);
     }
 
     // Janela de reset / retry-after
-    const retryAfter = err && err.retryAfter;
+    const retryAfter = info.retryAfter || (err && err.retryAfter);
     if (retryAfter && retryAfter > 0) {
         if (retryRow) retryRow.style.display = 'flex';
         if (retryText) {
             const minutes = Math.ceil(retryAfter / 60);
-            const timeDesc = retryAfter > 60 ? `${retryAfter}s (~${minutes} minutos)` : `${retryAfter}s`;
-            retryText.textContent = `A cota será restaurada pelo provedor em aproximadamente ${timeDesc}.`;
+            const timeDesc = retryAfter > 60
+                ? (isEn ? `${retryAfter}s (~${minutes} min)` : `${retryAfter}s (~${minutes} minutos)`)
+                : `${retryAfter}s`;
+            retryText.textContent = isEn
+                ? `Provider estimated quota reset in approximately ${timeDesc}.`
+                : `A cota será restaurada pelo provedor em aproximadamente ${timeDesc}.`;
         }
     } else {
         if (retryRow) retryRow.style.display = 'none';
-    }
-
-    // Destaca também o botão no topo se for cota e atualiza tooltip explicativo
-    const btn = document.getElementById('btnAiGatewayModal');
-    if (btn && isRateLimit) {
-        btn.classList.add('quota-exceeded');
-        const shortModel = (activeModel || '').split('/').pop();
-        btn.title = `⚠️ Cota/Rate Limit (429) esgotado em ${activeProvider} (${shortModel || 'modelo ativo'}). Clique para abrir as configurações e trocar de modelo ou provedor.`;
     }
 
     modal.style.display = 'flex';

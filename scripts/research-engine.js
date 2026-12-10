@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const aiGateway = require('./ai-gateway');
+const { resolveLang } = require('./ai-error-decision-provider');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -49,10 +50,15 @@ function slugify(text) {
  * @param {Function} onProgress - Callback de progresso opcional
  * @returns {Promise<Object>} Resultado da execução
  */
-async function runResearchLab(projectName, slug, onProgress = () => {}) {
+async function runResearchLab(projectName, slug, onProgress = () => {}, options = {}) {
+    const lang = resolveLang(options.lang);
+    const isEn = lang === 'en';
     const runKey = `${projectName}:${slug}`;
     if (activeRuns.has(runKey)) {
-        return { running: true, message: 'Pesquisa já está em andamento.' };
+        return {
+            running: true,
+            message: isEn ? 'Research is already in progress.' : 'Pesquisa já está em andamento.'
+        };
     }
 
     const researchDir = path.join(ROOT_DIR, 'projects', projectName, 'RESEARCH', slug);
@@ -62,7 +68,13 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
     const actionableDir = path.join(researchDir, 'actionable');
 
     if (!fs.existsSync(metaPath)) {
-        throw new Error(`Laboratório '${slug}' não encontrado no projeto '${projectName}'.`);
+        const notFoundErr = new Error(
+            isEn
+                ? `Research lab '${slug}' not found in project '${projectName}'.`
+                : `Laboratório '${slug}' não encontrado no projeto '${projectName}'.`
+        );
+        notFoundErr.statusCode = 404;
+        throw notFoundErr;
     }
 
     fs.mkdirSync(knowledgeDir, { recursive: true });
@@ -81,12 +93,15 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
         const definition = meta.definition || '';
 
         console.log(`🚀 [Research Engine] Iniciando pesquisa autônoma: "${mainTopic}" (${projectName})`);
-        onProgress({ step: 'decomposing', message: 'Mapeando árvore de subtópicos com IA...' });
+        onProgress({
+            step: 'decomposing',
+            message: isEn ? 'Mapping subtopics tree with AI...' : 'Mapeando árvore de subtópicos com IA...'
+        });
 
         // 1. Decomposição de tópicos (se não existir em meta)
         let subtopics = meta.subtopics || [];
         if (subtopics.length === 0) {
-            const decResult = await aiGateway.decomposeResearchTopic(definition, projectContext);
+            const decResult = await aiGateway.decomposeResearchTopic(definition, projectContext, { lang });
             subtopics = decResult.subtopics || [];
             meta.subtopics = subtopics;
             meta.researchDepth = decResult.researchDepth;
@@ -95,7 +110,9 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
                 step: 'decomposed',
                 total: subtopics.length,
                 subtopics: subtopics,
-                message: `${subtopics.length} subtópicos mapeados pela IA.`
+                message: isEn
+                    ? `${subtopics.length} subtopics mapped by AI.`
+                    : `${subtopics.length} subtópicos mapeados pela IA.`
             });
         }
 
@@ -109,6 +126,7 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
             const isActionable = st.layer === 'actionable' || 
                                 (st.title || '').toLowerCase().includes('implement') || 
                                 (st.title || '').toLowerCase().includes('código') || 
+                                (st.title || '').toLowerCase().includes('code') || 
                                 (st.title || '').toLowerCase().includes('schema');
 
             const targetDir = isActionable ? actionableDir : knowledgeDir;
@@ -139,7 +157,9 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
                     file: fileSlug,
                     path: relFilePath,
                     reused: true,
-                    message: `[${index}/${subtopics.length}] Subtópico catalogado: ${st.title}`
+                    message: isEn
+                        ? `[${index}/${subtopics.length}] Subtopic already cataloged: ${st.title}`
+                        : `[${index}/${subtopics.length}] Subtópico catalogado: ${st.title}`
                 });
                 index++;
                 continue;
@@ -151,7 +171,9 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
                 total: subtopics.length,
                 subtopic: st.title,
                 layer: targetFolderRel,
-                message: `[${index}/${subtopics.length}] Pesquisando e gerando: ${st.title}`
+                message: isEn
+                    ? `[${index}/${subtopics.length}] Researching and generating: ${st.title}`
+                    : `[${index}/${subtopics.length}] Pesquisando e gerando: ${st.title}`
             });
 
             console.log(`✍️ [Research Engine] [${index}/${subtopics.length}] Gerando com IA: ${st.title} (${targetFolderRel})`);
@@ -160,18 +182,24 @@ async function runResearchLab(projectName, slug, onProgress = () => {}) {
             const synthResult = await aiGateway.synthesizeSubtopic(
                 { ...st, layer: targetFolderRel },
                 mainTopic,
-                projectContext
+                projectContext,
+                { lang }
             );
 
             const activeCfg = (aiGateway.getConfig ? aiGateway.getConfig() : null) || {};
-            const resolvedModel = synthResult.model || activeCfg.model || 'modelo-ativo';
-            const resolvedProvider = synthResult.provider || activeCfg.providerName || activeCfg.provider || 'IA';
+            const resolvedModel = synthResult.model || activeCfg.model || (isEn ? 'active-model' : 'modelo-ativo');
+            const resolvedProvider = synthResult.provider || activeCfg.providerName || activeCfg.provider || (isEn ? 'AI' : 'IA');
+            const dateLocale = isEn ? 'en-US' : 'pt-BR';
+            const footerBlock = isEn
+                ? `> 🧠 Document autonomously generated by **Research Lab — AI Second Brain**.  \n> Context: \`${projectName}\` &middot; Date: ${new Date().toLocaleDateString(dateLocale)}`
+                : `> 🧠 Documento gerado autonomamente pelo **Research Lab — AI Second Brain**.  \n> Contexto: \`${projectName}\` &middot; Data: ${new Date().toLocaleDateString(dateLocale)}`;
 
             // Adiciona cabeçalho e metadados no markdown
             const fileContent = `---
 topic: "${mainTopic}"
 subtopic: "${st.title}"
 layer: "${targetFolderRel}"
+language: "${lang}"
 created: "${new Date().toISOString()}"
 model: "${resolvedModel}"
 provider: "${resolvedProvider}"
@@ -180,8 +208,7 @@ provider: "${resolvedProvider}"
 ${synthResult.content}
 
 ---
-> 🧠 Documento gerado autonomamente pelo **Research Lab — AI Second Brain**.  
-> Contexto: \`${projectName}\` &middot; Data: ${new Date().toLocaleDateString('pt-BR')}
+${footerBlock}
 `;
 
             fs.writeFileSync(filePath, fileContent, 'utf-8');
@@ -204,7 +231,9 @@ ${synthResult.content}
                 file: fileSlug,
                 path: relFilePath,
                 reused: false,
-                message: `✓ [${index}/${subtopics.length}] Gerado: ${st.title}`
+                message: isEn
+                    ? `✓ [${index}/${subtopics.length}] Generated: ${st.title}`
+                    : `✓ [${index}/${subtopics.length}] Gerado: ${st.title}`
             });
 
             index++;
@@ -216,48 +245,85 @@ ${synthResult.content}
             }
         }
 
-        // 3. Atualiza o OVERVIEW.md consolidando o mapa neural
+        // 3. Atualiza o OVERVIEW.md consolidando o mapa neural (no idioma do projeto)
         const knowledgeItems = generatedFiles.filter(f => f.layer === 'knowledge');
         const actionableItems = generatedFiles.filter(f => f.layer === 'actionable');
+        const formattedDate = new Date().toLocaleDateString(isEn ? 'en-US' : 'pt-BR');
 
         let overviewMd = `# 🔬 ${mainTopic}\n\n`;
-        overviewMd += `> **Laboratório de Conhecimento Concluído**  \n`;
-        overviewMd += `> Projeto: **${projectName}** &middot; Última atualização: ${new Date().toLocaleDateString('pt-BR')}\n\n`;
-        overviewMd += `## Briefing da Pesquisa (Prompt Vivo)\n\n${definition}\n\n`;
-        overviewMd += `## Status: 🟢 Pesquisa Concluída & Catalogada\n\n`;
-        overviewMd += `---\n\n`;
+        if (isEn) {
+            overviewMd += `> **Knowledge Lab Completed**  \n`;
+            overviewMd += `> Project: **${projectName}** &middot; Last updated: ${formattedDate}\n\n`;
+            overviewMd += `## Research Brief (Living Prompt)\n\n${definition}\n\n`;
+            overviewMd += `## Status: 🟢 Research Completed & Cataloged\n\n`;
+            overviewMd += `---\n\n`;
 
-        overviewMd += `## 📘 Camada 1: Conhecimento Teórico & Conceitual (\`knowledge/\`)\n\n`;
-        if (knowledgeItems.length === 0) {
-            overviewMd += `*Nenhum documento teórico catalogado.*\n\n`;
+            overviewMd += `## 📘 Layer 1: Theoretical & Conceptual Knowledge (\`knowledge/\`)\n\n`;
+            if (knowledgeItems.length === 0) {
+                overviewMd += `*No theoretical documents cataloged.*\n\n`;
+            } else {
+                knowledgeItems.forEach(item => {
+                    overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
+                });
+                overviewMd += `\n`;
+            }
+
+            overviewMd += `## 🛠️ Layer 2: Practical Specifications & Code (\`actionable/\`)\n\n`;
+            if (actionableItems.length === 0) {
+                overviewMd += `*No practical specifications cataloged.*\n\n`;
+            } else {
+                actionableItems.forEach(item => {
+                    overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
+                });
+                overviewMd += `\n`;
+            }
+
+            overviewMd += `---\n\n`;
+            overviewMd += `*All files above are connected to the project's 3D Neural Graph in AI Second Brain.*\n`;
         } else {
-            knowledgeItems.forEach(item => {
-                overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
-            });
-            overviewMd += `\n`;
-        }
+            overviewMd += `> **Laboratório de Conhecimento Concluído**  \n`;
+            overviewMd += `> Projeto: **${projectName}** &middot; Última atualização: ${formattedDate}\n\n`;
+            overviewMd += `## Briefing da Pesquisa (Prompt Vivo)\n\n${definition}\n\n`;
+            overviewMd += `## Status: 🟢 Pesquisa Concluída & Catalogada\n\n`;
+            overviewMd += `---\n\n`;
 
-        overviewMd += `## 🛠️ Camada 2: Especificações Práticas & Código (\`actionable/\`)\n\n`;
-        if (actionableItems.length === 0) {
-            overviewMd += `*Nenhuma especificação prática catalogada.*\n\n`;
-        } else {
-            actionableItems.forEach(item => {
-                overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
-            });
-            overviewMd += `\n`;
-        }
+            overviewMd += `## 📘 Camada 1: Conhecimento Teórico & Conceitual (\`knowledge/\`)\n\n`;
+            if (knowledgeItems.length === 0) {
+                overviewMd += `*Nenhum documento teórico catalogado.*\n\n`;
+            } else {
+                knowledgeItems.forEach(item => {
+                    overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
+                });
+                overviewMd += `\n`;
+            }
 
-        overviewMd += `---\n\n`;
-        overviewMd += `*Todos os arquivos acima estão conectados ao Grafo Neural 3D do projeto no AI Second Brain.*\n`;
+            overviewMd += `## 🛠️ Camada 2: Especificações Práticas & Código (\`actionable/\`)\n\n`;
+            if (actionableItems.length === 0) {
+                overviewMd += `*Nenhuma especificação prática catalogada.*\n\n`;
+            } else {
+                actionableItems.forEach(item => {
+                    overviewMd += `- [**${item.title}**](${item.path})\n  *${item.description}*\n`;
+                });
+                overviewMd += `\n`;
+            }
+
+            overviewMd += `---\n\n`;
+            overviewMd += `*Todos os arquivos acima estão conectados ao Grafo Neural 3D do projeto no AI Second Brain.*\n`;
+        }
 
         fs.writeFileSync(overviewPath, overviewMd, 'utf-8');
 
-        // 4. Salva metadados finais em _meta.json
+        // 4. Salva metadados finais em _meta.json e limpa erros anteriores
         meta.status = 'completed';
+        meta.language = lang;
         meta.completedAt = new Date().toISOString();
         meta.lastUpdated = new Date().toISOString();
         meta.generatedFilesCount = generatedFiles.length;
         meta.generatedFiles = generatedFiles;
+        delete meta.lastError;
+        delete meta.lastErrorCode;
+        delete meta.lastRuleId;
+        delete meta.failedAt;
         fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
 
         console.log(`🎉 [Research Engine] Pesquisa "${mainTopic}" finalizada com sucesso! ${generatedFiles.length} arquivos gerados.`);
@@ -267,7 +333,9 @@ ${synthResult.content}
             current: subtopics.length,
             total: subtopics.length,
             generatedCount: generatedFiles.length,
-            message: `🎉 Pesquisa finalizada com sucesso! ${generatedFiles.length} arquivos gerados.`
+            message: isEn
+                ? `🎉 Research completed successfully! ${generatedFiles.length} files generated.`
+                : `🎉 Pesquisa finalizada com sucesso! ${generatedFiles.length} arquivos gerados.`
         });
 
         return {
@@ -282,6 +350,8 @@ ${synthResult.content}
     } catch (err) {
         meta.status = 'failed';
         meta.lastError = err.message;
+        meta.lastErrorCode = err.errorCode || null;
+        meta.lastRuleId = err.ruleId || null;
         meta.failedAt = new Date().toISOString();
         try { fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8'); } catch (_) {}
         throw err;

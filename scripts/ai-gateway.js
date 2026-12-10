@@ -14,6 +14,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const {
+    defaultAiErrorDecisionProvider,
+    createClassifiedAiError,
+    resolveLang
+} = require('./ai-error-decision-provider');
 
 const ENV_PATH = path.join(__dirname, '..', '.env');
 
@@ -373,7 +378,8 @@ function makeHttpRequest({ url, method = 'POST', headers = {}, body = null, time
 /**
  * Testa a conexão com o provedor (validação ao vivo / ping)
  */
-async function testConnection({ provider, apiKey, baseUrl, model }) {
+async function testConnection({ provider, apiKey, baseUrl, model, lang }) {
+    const resolvedLang = resolveLang(lang);
     const p = PROVIDERS[provider || 'groq'] || PROVIDERS.groq;
     const finalBaseUrl = ((p.id === 'ollama' || p.id === 'custom')
         ? (baseUrl || process.env.AI_BASE_URL || p.baseUrl)
@@ -385,9 +391,13 @@ async function testConnection({ provider, apiKey, baseUrl, model }) {
                      (isCurrentSaved ? process.env.AI_API_KEY : '') || '';
 
     if (p.requiresKey && !finalKey) {
-        const err = new Error(`Informe uma API Key para o provedor ${p.name}`);
-        err.statusCode = 400;
-        throw err;
+        throw createClassifiedAiError({
+            errorCode: 'NO_API_KEY',
+            provider: p.id,
+            providerName: p.name,
+            model: model || '',
+            stage: 'test-connection'
+        }, resolvedLang);
     }
 
     const t0 = Date.now();
@@ -569,21 +579,16 @@ async function testConnection({ provider, apiKey, baseUrl, model }) {
             });
         }
     } catch (modelsErr) {
-        if (modelsErr.statusCode === 401 || modelsErr.statusCode === 403) {
-            const err = new Error(`Chave de API inválida ou sem permissão para o provedor ${p.name}.`);
-            err.statusCode = 401;
-            throw err;
-        }
-        if (modelsErr.statusCode === 429) {
-            const err = new Error('Cota de IA esgotada ou limite de requisições atingido no provedor.');
-            err.statusCode = 429;
-            err.quotaExceeded = true;
-            throw err;
-        }
-        if (p.id !== 'custom') {
-            const err = new Error(modelsErr.message || `Falha ao conectar com o provedor ${p.name}.`);
-            err.statusCode = modelsErr.statusCode || 500;
-            throw err;
+        if (modelsErr.statusCode === 401 || modelsErr.statusCode === 403 || modelsErr.statusCode === 402 || modelsErr.statusCode === 429 || p.id !== 'custom') {
+            throw createClassifiedAiError({
+                statusCode: modelsErr.statusCode,
+                rawMessage: modelsErr.message,
+                code: modelsErr.code,
+                provider: p.id,
+                providerName: p.name,
+                model: model || '',
+                stage: 'test-connection'
+            }, resolvedLang);
         }
         // Alguns endpoints customizados não suportam GET /models
     }
@@ -591,33 +596,27 @@ async function testConnection({ provider, apiKey, baseUrl, model }) {
     // 2. Se não conseguiu listar modelos e foi informado um modelo específico, valida via mini-ping
     const pingModel = model || (fetchedModels[0] ? fetchedModels[0].id : '');
     if (!fetchedModels.length && pingModel) {
-        try {
-            await chatCompletion([
-                { role: 'user', content: 'Responda apenas: OK' }
-            ], {
-                provider: p.id,
-                apiKey: finalKey,
-                baseUrl: finalBaseUrl,
-                model: pingModel,
-                maxTokens: 5,
-                maxRetries: 1
-            });
-        } catch (pingErr) {
-            if (pingErr.statusCode === 429) {
-                const err = new Error('Cota de IA esgotada ou limite de requisições atingido no provedor.');
-                err.statusCode = 429;
-                err.quotaExceeded = true;
-                throw err;
-            }
-            if (pingErr.statusCode === 401 || pingErr.statusCode === 403) {
-                const err = new Error(`Chave de API inválida ou sem permissão para o provedor ${p.name}.`);
-                err.statusCode = 401;
-                throw err;
-            }
-            throw pingErr;
-        }
+        await chatCompletion([
+            { role: 'user', content: 'Responda apenas: OK' }
+        ], {
+            provider: p.id,
+            apiKey: finalKey,
+            baseUrl: finalBaseUrl,
+            model: pingModel,
+            maxTokens: 5,
+            maxRetries: 1,
+            stage: 'test-connection',
+            lang: resolvedLang
+        });
     } else if (!fetchedModels.length && p.requiresKey) {
-        throw new Error(`Nenhum modelo de chat compatível foi retornado pelo provedor ${p.name}. Verifique a API Key.`);
+        throw createClassifiedAiError({
+            statusCode: 404,
+            rawMessage: `No compatible chat models returned by ${p.name}.`,
+            provider: p.id,
+            providerName: p.name,
+            model: model || '',
+            stage: 'test-connection'
+        }, resolvedLang);
     }
 
     const latencyMs = Date.now() - t0;
@@ -658,17 +657,24 @@ async function chatCompletion(messages, options = {}) {
                         (isCurrentProv ? process.env.AI_API_KEY : '') || '';
 
     if (provider.requiresKey && !resolvedKey) {
-        const err = new Error(`Chave de API não configurada para ${provider.name}. Conecte seu provedor no AI Gateway.`);
-        err.statusCode = 401;
-        throw err;
+        throw createClassifiedAiError({
+            errorCode: 'NO_API_KEY',
+            provider: provider.id,
+            providerName: provider.name,
+            model: options.model || config.model || '',
+            stage: options.stage
+        }, options.lang);
     }
 
     const baseUrl = (options.baseUrl || ((provider.id === 'ollama' || provider.id === 'custom') ? (config.baseUrl || provider.baseUrl) : provider.baseUrl)).replace(/\/+$/, '');
     let targetModel = options.model || config.model || '';
     if (!targetModel) {
-        const err = new Error(`Nenhum modelo de IA selecionado para ${provider.name}. Abra o configurador de IA no topo, teste a conexão e selecione um modelo.`);
-        err.statusCode = 400;
-        throw err;
+        throw createClassifiedAiError({
+            errorCode: 'NO_MODEL_SELECTED',
+            provider: provider.id,
+            providerName: provider.name,
+            stage: options.stage
+        }, options.lang);
     }
     const temperature = options.temperature ?? config.temperature ?? 0.7;
     const maxTokens = options.maxTokens || config.maxTokens || 4096;
@@ -735,7 +741,9 @@ async function chatCompletion(messages, options = {}) {
                 content: contentText,
                 usage: res.data.usage || {},
                 model: res.data.model || targetModel,
-                provider: provider.id
+                provider: provider.id,
+                providerName: provider.name,
+                finishReason: res.data.stop_reason || null
             };
             if (cacheKey && contentText) {
                 if (completionCache.size > 200) completionCache.delete(completionCache.keys().next().value);
@@ -743,7 +751,7 @@ async function chatCompletion(messages, options = {}) {
             }
             return result;
         } catch (err) {
-            return handleChatError(err, messages, options, provider, retryCount, maxRetries);
+            return handleChatError(err, messages, { ...options, model: targetModel }, provider, retryCount, maxRetries);
         }
     }
 
@@ -783,7 +791,9 @@ async function chatCompletion(messages, options = {}) {
             content,
             usage: res.data.usage || {},
             model: res.data.model || targetModel,
-            provider: provider.id
+            provider: provider.id,
+            providerName: provider.name,
+            finishReason: choice?.finish_reason || null
         };
         if (cacheKey && content) {
             if (completionCache.size > 200) completionCache.delete(completionCache.keys().next().value);
@@ -791,103 +801,111 @@ async function chatCompletion(messages, options = {}) {
         }
         return result;
     } catch (err) {
-        return handleChatError(err, messages, options, provider, retryCount, maxRetries);
+        return handleChatError(err, messages, { ...options, model: targetModel }, provider, retryCount, maxRetries);
     }
 }
 
 /**
- * Tratamento de retry, rate-limits e fallbacks com backoff
+ * Tratamento de retry, rate-limits e classificação determinística JEV de erros de IA
  */
 async function handleChatError(err, messages, options, provider, retryCount, maxRetries) {
-    const isRateLimit = err.statusCode === 429 || /rate limit|quota|credit|insufficient_quota|tpm|rpm/i.test(err.message);
-    const isModelNotFound = !isRateLimit && (
-        err.statusCode === 404 ||
-        /model.*(does not exist|not found|decommission|no access)|does not exist or you do not have access/i.test(err.message)
-    );
-    const isAuthError = err.statusCode === 401 || err.statusCode === 403 || /invalid api key|unauthorized|forbidden|authentication/i.test(err.message);
+    const lang = resolveLang(options.lang);
+    const activeModel = options.model || '';
+    const rl = extractRateLimitHeaders(err.headers, provider.id);
+    if (rl) lastRateLimitInfo = rl;
 
-    // Notificação se o modelo estiver indisponível/descontinuado no provedor
-    if (isModelNotFound) {
-        const customErr = new Error(`O modelo "${options.model || 'selecionado'}" não está disponível ou foi descontinuado pelo provedor ${provider.name}. Abra as configurações de IA no topo, teste a conexão e selecione um modelo ativo da lista.`);
-        customErr.statusCode = 404;
-        customErr.providerName = provider.name;
-        customErr.isModelNotFound = true;
-        throw customErr;
+    let waitSeconds = Math.pow(2, retryCount + 1) * 2; // 4s, 8s, 16s...
+    const retryHeader = err.headers?.['retry-after'];
+    let headerRetrySeconds = 0;
+    if (retryHeader) {
+        const parsedWait = parseFloat(retryHeader);
+        if (!isNaN(parsedWait) && parsedWait > 0) {
+            headerRetrySeconds = Math.ceil(parsedWait);
+            waitSeconds = Math.max(waitSeconds, headerRetrySeconds);
+        }
     }
 
-    if (isAuthError) {
-        const customErr = new Error(`Falha de autenticação com o provedor ${provider.name} (HTTP ${err.statusCode || 401}). Verifique se a sua chave de API está correta nas Configurações de IA.`);
-        customErr.statusCode = err.statusCode || 401;
-        customErr.providerName = provider.name;
-        customErr.authError = true;
-        lastGatewayError = {
-            statusCode: customErr.statusCode,
-            authError: true,
-            isRateLimit: false,
-            quotaExceeded: false,
+    const decision = defaultAiErrorDecisionProvider.decideSync({
+        lang,
+        context: options.stage || 'ai-gateway',
+        state: {
+            statusCode: err.statusCode,
+            rawMessage: err.message,
+            code: err.errorCode || err.code,
             provider: provider.id,
             providerName: provider.name,
-            model: options.model || '',
-            message: customErr.message,
-            timestamp: Date.now()
-        };
-        throw customErr;
-    }
-
-    if (isRateLimit) {
-        const rl = extractRateLimitHeaders(err.headers, provider.id);
-        if (rl) lastRateLimitInfo = rl;
-
-        let waitSeconds = Math.pow(2, retryCount + 1) * 2; // 4s, 8s, 16s...
-        const retryHeader = err.headers?.['retry-after'];
-        if (retryHeader) {
-            const parsedWait = parseFloat(retryHeader);
-            if (!isNaN(parsedWait)) waitSeconds = Math.max(waitSeconds, Math.ceil(parsedWait));
+            model: activeModel,
+            retryAfter: headerRetrySeconds || (err.statusCode === 429 ? waitSeconds : 0),
+            stage: options.stage || 'ai-gateway'
         }
+    });
 
-        // Se o provedor exigir mais de 60 segundos de espera (ex: Groq pedindo 1243s / ~20 min por cota diária/por hora esgotada),
-        // NUNCA bloqueamos o processo do servidor! Lançamos o erro imediatamente para apresentar o modal ao usuário.
-        // Já esperas de recarga do balde por minuto (ex: 15s-45s) são toleradas pelo backoff automático.
-        if (waitSeconds > 60 || retryCount >= maxRetries) {
-            const waitInfo = waitSeconds ? ` Tempo de redefinição da cota informado pelo provedor: ${waitSeconds}s.` : '';
-            const quotaErr = new Error(
-                `Limite de requisições ou créditos esgotados no provedor ${provider.name}.${waitInfo} Alterne para outro provedor (OpenAI, Claude, Ollama Local gratuito ou OpenRouter) nas Configurações de IA.`
-            );
-            quotaErr.statusCode = 429;
-            quotaErr.isRateLimit = true;
-            quotaErr.quotaExceeded = true;
-            quotaErr.retryAfter = waitSeconds;
-            quotaErr.providerName = provider.name;
-            lastGatewayError = {
-                statusCode: 429,
-                isRateLimit: true,
-                quotaExceeded: true,
-                retryAfter: waitSeconds,
-                provider: provider.id,
-                providerName: provider.name,
-                model: options.model || '',
-                message: quotaErr.message,
-                timestamp: Date.now()
-            };
-            throw quotaErr;
-        }
-
+    // Retry automático apenas para rate-limit temporário curto (não para falta de créditos ou cota diária)
+    if (decision.errorCode === 'RATE_LIMIT' && waitSeconds <= 60 && retryCount < maxRetries) {
         console.warn(`⏳ [AI Gateway] Rate limit temporário em ${provider.name}. Aguardando ${waitSeconds}s (tentativa ${retryCount + 1}/${maxRetries})...`);
         await new Promise(r => setTimeout(r, waitSeconds * 1000));
-
         const nextOptions = { ...options, _retryCount: retryCount + 1 };
         return chatCompletion(messages, nextOptions);
     }
 
-    err.providerName = provider.name;
-    throw err;
+    const classifiedErr = createClassifiedAiError({
+        statusCode: err.statusCode,
+        rawMessage: err.message,
+        code: err.errorCode || err.code,
+        provider: provider.id,
+        providerName: provider.name,
+        model: activeModel,
+        retryAfter: headerRetrySeconds || (decision.isRateLimit ? waitSeconds : 0),
+        stage: options.stage || 'ai-gateway'
+    }, lang);
+
+    if (classifiedErr.authError || classifiedErr.quotaExceeded || classifiedErr.isRateLimit) {
+        lastGatewayError = {
+            statusCode: classifiedErr.statusCode,
+            errorCode: classifiedErr.errorCode,
+            ruleId: classifiedErr.ruleId,
+            authError: classifiedErr.authError,
+            isRateLimit: classifiedErr.isRateLimit,
+            quotaExceeded: classifiedErr.quotaExceeded,
+            retryAfter: classifiedErr.retryAfter,
+            provider: provider.id,
+            providerName: provider.name,
+            model: activeModel,
+            title: classifiedErr.title,
+            message: classifiedErr.message,
+            hint: classifiedErr.hint,
+            timestamp: Date.now()
+        };
+    }
+
+    throw classifiedErr;
 }
 
 // ============================================================
-// SYSTEM PROMPTS PARA O RESEARCH LAB
+// SYSTEM PROMPTS PARA O RESEARCH LAB (BILÍNGUE PT / EN)
 // ============================================================
 const SYSTEM_PROMPTS = {
-    refinePrompt: (projectContext) => `Você é um Arquiteto de Software Sênior especialista em refinar definições de pesquisa para o AI Second Brain.
+    refinePrompt: (projectContext, lang) => {
+        if (resolveLang(lang) === 'en') {
+            return `You are a Senior Software Architect specializing in refining technical research briefs for AI Second Brain.
+
+PROJECT CONTEXT:
+${projectContext}
+
+YOUR TASK:
+Rewrite the user's input into a clear, well-structured technical research definition focused on what matters most for this project.
+
+RULES:
+1. Keep the language direct, practical, and in English
+2. Structure into clear focus topics using bullet points
+3. Add an "Exclude" section listing what should NOT be researched
+4. Take into account the project's tech stack and business goals
+5. Prioritize technical, actionable, and implementable aspects
+6. Include important edge cases the user may have overlooked
+7. Output only the refined brief with no preamble`;
+        }
+
+        return `Você é um Arquiteto de Software Sênior especialista em refinar definições de pesquisa para o AI Second Brain.
 
 CONTEXTO DO PROJETO:
 ${projectContext}
@@ -896,15 +914,50 @@ SUA TAREFA:
 Reescrever o texto do usuário para que seja uma definição de pesquisa clara, estruturada e focada no que é relevante para o projeto.
 
 REGRAS:
-1. Mantenha a linguagem direta e prática
+1. Mantenha a linguagem direta, prática e em Português do Brasil
 2. Estruture em tópicos de foco com bullet points
 3. Adicione uma seção de "Excluir" com o que NÃO deve ser pesquisado
 4. Considere a stack tecnológica e objetivos do projeto
 5. Priorize aspectos técnicos e implementáveis
 6. Adicione edge cases que o usuário possa ter esquecido
-7. Entregue apenas o texto refinado sem preâmbulos`,
+7. Entregue apenas o texto refinado sem preâmbulos`;
+    },
 
-    decompose: (projectContext) => `Você é um assistente especializado em decompor temas de pesquisa em sub-tópicos pesquisáveis para o AI Second Brain.
+    decompose: (projectContext, lang) => {
+        if (resolveLang(lang) === 'en') {
+            return `You are an assistant specialized in decomposing technical research topics into concrete, searchable subtopics for AI Second Brain.
+
+PROJECT CONTEXT:
+${projectContext}
+
+YOUR TASK:
+Given a research definition, break it down into concrete, well-scoped technical subtopics.
+
+RULES:
+1. Each subtopic must be specific enough to produce ONE focused .md document
+2. Order by priority/dependency (foundations first, implementation later)
+3. Limit between 4 and 12 subtopics
+4. Each subtopic must have: title, description, slug, priority, and layer ("knowledge" or "actionable")
+5. Write all titles and descriptions in English
+6. Respond ONLY with valid JSON, no preamble or markdown fences
+
+RESPONSE FORMAT (JSON):
+{
+  "subtopics": [
+    {
+      "title": "Subtopic Title",
+      "description": "Brief description of what to research",
+      "slug": "file-slug-name",
+      "priority": "high|medium|low",
+      "layer": "knowledge|actionable"
+    }
+  ],
+  "estimatedFiles": 8,
+  "researchDepth": "basic|intermediate|advanced"
+}`;
+        }
+
+        return `Você é um assistente especializado em decompor temas de pesquisa em sub-tópicos pesquisáveis para o AI Second Brain.
 
 CONTEXTO DO PROJETO:
 ${projectContext}
@@ -916,7 +969,9 @@ REGRAS:
 1. Cada sub-tópico deve ser específico o suficiente para gerar UM arquivo .md focado
 2. Ordene por prioridade/dependência (fundamentos primeiro)
 3. Limite entre 4 e 12 sub-tópicos
-4. Cada sub-tópico deve ter: title, description, slug e priority
+4. Cada sub-tópico deve ter: title, description, slug, priority e layer ("knowledge" ou "actionable")
+5. Escreva todos os títulos e descrições em Português do Brasil
+6. Responda SOMENTE com JSON válido, sem preâmbulo
 
 FORMATO DE RESPOSTA (JSON):
 {
@@ -925,27 +980,50 @@ FORMATO DE RESPOSTA (JSON):
       "title": "Título do Sub-tópico",
       "description": "Breve descrição do que pesquisar",
       "slug": "nome-do-arquivo",
-      "priority": "high|medium|low"
+      "priority": "high|medium|low",
+      "layer": "knowledge|actionable"
     }
   ],
   "estimatedFiles": 8,
   "researchDepth": "basic|intermediate|advanced"
-}`,
+}`;
+    },
 
-    synthesizeSubtopic: (projectContext) => `Você é um Arquiteto de Software Sênior e Especialista em Pesquisa Técnica do AI Second Brain.
+    synthesizeSubtopic: (projectContext, lang) => {
+        if (resolveLang(lang) === 'en') {
+            return `You are a Senior Software Architect and Technical Research Specialist for AI Second Brain.
+Your mission is to produce a deep, highly practical, well-structured Markdown technical document about a specific subtopic for a knowledge lab.
+
+PROJECT CONTEXT:
+${projectContext}
+
+CONTENT GUIDELINES:
+1. Write the entire document in English.
+2. Start with a clear H1 title (# Title) and a 2-3 line executive summary right below it.
+3. Explain the conceptual foundations, established industry patterns, and state of the art.
+4. If the subtopic is practical/actionable, include idiomatic code examples, schemas, architecture diagrams, or workflows tailored to the project's stack.
+5. Include a "Trade-offs & Pitfalls to Avoid" section (gotchas, concurrency, scalability, or security issues).
+6. Include a final "How to Apply in This Project" section with concrete recommendations.
+7. Keep a professional, direct tone with no generic filler introductions.
+8. Use rich Markdown formatting: comparison tables, clear lists, and syntax-highlighted code blocks.`;
+        }
+
+        return `Você é um Arquiteto de Software Sênior e Especialista em Pesquisa Técnica do AI Second Brain.
 Sua missão é produzir um documento técnico profundo, altamente prático, estruturado e em formato Markdown sobre um subtópico específico para um laboratório de conhecimento.
 
 CONTEXTO DO PROJETO:
 ${projectContext}
 
 DIRETRIZES DE CONTEÚDO:
-1. Comece com um título claro H1 (# Título) e um resumo executivo de 2-3 linhas logo abaixo.
-2. Explique os fundamentos conceituais, padrões de mercado consolidados e o estado da arte.
-3. Se o subtópico for prático/acionável, inclua exemplos de código idiomáticos, schemas, arquitetura ou fluxos adaptados à stack do projeto.
-4. Inclua uma seção de "Trade-offs e Armadilhas a Evitar" (Gotchas, problemas comuns de concorrência, escala ou segurança).
-5. Inclua uma seção final de "Como Aplicar Neste Projeto" com recomendações concretas.
-6. Mantenha um tom profissional, direto, sem introduções genéricas.
-7. Use formatação markdown rica: tabelas comparativas, listas claras, blocos de código com sintaxe destacada.`,
+1. Escreva todo o documento em Português do Brasil.
+2. Comece com um título claro H1 (# Título) e um resumo executivo de 2-3 linhas logo abaixo.
+3. Explique os fundamentos conceituais, padrões de mercado consolidados e o estado da arte.
+4. Se o subtópico for prático/acionável, inclua exemplos de código idiomáticos, schemas, arquitetura ou fluxos adaptados à stack do projeto.
+5. Inclua uma seção de "Trade-offs e Armadilhas a Evitar" (Gotchas, problemas comuns de concorrência, escala ou segurança).
+6. Inclua uma seção final de "Como Aplicar Neste Projeto" com recomendações concretas.
+7. Mantenha um tom profissional, direto, sem introduções genéricas.
+8. Use formatação markdown rica: tabelas comparativas, listas claras, blocos de código com sintaxe destacada.`;
+    },
 
     sessionCapture: () => `Você é o Escriba de Memória do AI Second Brain. Sua tarefa é converter o material bruto de uma sessão de trabalho (commits, arquivos alterados, notas do desenvolvedor) em registros de memória precisos e úteis para futuros agentes de IA.
 
@@ -1049,11 +1127,23 @@ function parseJsonLoose(text) {
 /**
  * Funções de alto nível para o Research Lab
  */
-async function refineResearchPrompt(userText, projectContext) {
+async function refineResearchPrompt(userText, projectContext, options = {}) {
+    const lang = resolveLang(options.lang);
     const result = await chatCompletion([
-        { role: 'system', content: SYSTEM_PROMPTS.refinePrompt(projectContext) },
+        { role: 'system', content: SYSTEM_PROMPTS.refinePrompt(projectContext, lang) },
         { role: 'user', content: userText }
-    ], { temperature: 0.7, maxTokens: 2048 });
+    ], { temperature: 0.7, maxTokens: 2048, stage: 'refine', lang });
+
+    if (!result.content || result.content.trim().length < 20) {
+        throw createClassifiedAiError({
+            errorCode: 'EMPTY_RESPONSE',
+            rawMessage: 'Empty or too short response while refining research prompt.',
+            provider: result.provider,
+            providerName: result.providerName,
+            model: result.model,
+            stage: 'refine'
+        }, lang);
+    }
 
     return {
         refined: result.content,
@@ -1063,35 +1153,119 @@ async function refineResearchPrompt(userText, projectContext) {
     };
 }
 
-async function decomposeResearchTopic(researchDefinition, projectContext) {
-    const result = await chatCompletion([
-        { role: 'system', content: SYSTEM_PROMPTS.decompose(projectContext) },
-        { role: 'user', content: researchDefinition }
-    ], { temperature: 0.4, maxTokens: 2048 });
+function normalizeDecomposedSubtopics(parsed) {
+    const rawList = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed?.subtopics) ? parsed.subtopics : []);
+    return rawList
+        .filter(item => item && typeof item === 'object' && (item.title || item.name))
+        .map(item => ({
+            title: String(item.title || item.name).trim(),
+            description: String(item.description || item.goal || '').trim(),
+            slug: String(item.slug || '').trim(),
+            priority: ['high', 'medium', 'low'].includes(String(item.priority || '').toLowerCase())
+                ? String(item.priority).toLowerCase()
+                : 'medium',
+            layer: item.layer === 'actionable' ? 'actionable' : (item.layer === 'knowledge' ? 'knowledge' : undefined)
+        }))
+        .filter(item => item.title.length > 0);
+}
 
-    let parsed;
+async function decomposeResearchTopic(researchDefinition, projectContext, options = {}) {
+    const lang = resolveLang(options.lang);
+    const baseMessages = [
+        { role: 'system', content: SYSTEM_PROMPTS.decompose(projectContext, lang) },
+        { role: 'user', content: researchDefinition }
+    ];
+
+    let result = await chatCompletion(baseMessages, {
+        temperature: 0.4,
+        maxTokens: 2048,
+        stage: 'decompose',
+        lang
+    });
+
+    let parsed = null;
+    let subtopics = [];
+    let parseErrorMsg = '';
+
+    const tryExtract = (content) => {
+        const obj = parseJsonLoose(content);
+        const list = normalizeDecomposedSubtopics(obj);
+        return { obj, list };
+    };
+
     try {
-        let jsonStr = result.content.trim();
-        if (jsonStr.startsWith('```')) {
-            jsonStr = jsonStr.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '');
-        }
-        parsed = JSON.parse(jsonStr);
+        const extracted = tryExtract(result.content);
+        parsed = extracted.obj;
+        subtopics = extracted.list;
     } catch (e) {
-        throw new Error(`IA retornou resposta inválida na decomposição: ${e.message}`);
+        parseErrorMsg = e.message;
+    }
+
+    // 1 tentativa automática de reparo para modelos menores que adicionam texto fora do JSON
+    if (subtopics.length === 0) {
+        console.warn(`⚠️ [AI Gateway] Decomposição retornou JSON inválido ou vazio (${parseErrorMsg || 'subtopics vazio'}). Tentando reparo automático...`);
+        const repairPrompt = lang === 'en'
+            ? 'Your previous response did not follow the required JSON format. Return EXCLUSIVELY a valid JSON object with the key "subtopics" (non-empty array of objects with title, description, slug, priority, layer) written in English, with no extra text before or after and no markdown fences.'
+            : 'Sua resposta anterior não seguiu o formato JSON exigido. Retorne EXCLUSIVAMENTE um objeto JSON válido com a chave "subtopics" (array não-vazio com objetos contendo title, description, slug, priority, layer) em Português do Brasil, sem nenhum texto antes ou depois e sem blocos markdown.';
+        try {
+            const retryResult = await chatCompletion([
+                ...baseMessages,
+                { role: 'assistant', content: String(result.content || '').slice(0, 1200) },
+                { role: 'user', content: repairPrompt }
+            ], {
+                temperature: 0.1,
+                maxTokens: 2048,
+                skipCache: true,
+                stage: 'decompose',
+                lang
+            });
+            result = retryResult;
+            const extracted = tryExtract(retryResult.content);
+            parsed = extracted.obj;
+            subtopics = extracted.list;
+            parseErrorMsg = '';
+        } catch (retryErr) {
+            if (retryErr.jevDecision) throw retryErr;
+            parseErrorMsg = retryErr.message || parseErrorMsg;
+        }
+    }
+
+    if (subtopics.length === 0) {
+        throw createClassifiedAiError({
+            errorCode: parseErrorMsg ? 'INVALID_JSON' : 'EMPTY_SUBTOPICS',
+            rawMessage: parseErrorMsg || 'Model returned an empty subtopics list.',
+            provider: result.provider,
+            providerName: result.providerName,
+            model: result.model,
+            stage: 'decompose'
+        }, lang);
     }
 
     return {
-        subtopics: parsed.subtopics || [],
-        estimatedFiles: parsed.estimatedFiles || parsed.subtopics?.length || 0,
-        researchDepth: parsed.researchDepth || 'intermediate',
+        subtopics,
+        estimatedFiles: (parsed && !Array.isArray(parsed) && parsed.estimatedFiles) || subtopics.length,
+        researchDepth: (parsed && !Array.isArray(parsed) && parsed.researchDepth) || 'intermediate',
         usage: result.usage,
         model: result.model,
         provider: result.provider
     };
 }
 
-async function synthesizeSubtopic(subtopic, mainTopic, projectContext) {
-    const userPrompt = `TEMA PRINCIPAL DO LABORATÓRIO:
+async function synthesizeSubtopic(subtopic, mainTopic, projectContext, options = {}) {
+    const lang = resolveLang(options.lang);
+    const userPrompt = lang === 'en'
+        ? `MAIN RESEARCH LAB TOPIC:
+"${mainTopic}"
+
+SUBTOPIC TO RESEARCH AND DOCUMENT:
+Title: ${subtopic.title || subtopic.name}
+Description / Focus: ${subtopic.description || subtopic.goal || 'Technical deep dive and best practices'}
+Target Layer: ${subtopic.layer === 'actionable' ? 'Actionable / Implementation / Code / Schema' : 'Knowledge / Theory / Patterns / Comparison'}
+
+Generate the complete, rich, and professional Markdown document about this subtopic in English now.`
+        : `TEMA PRINCIPAL DO LABORATÓRIO:
 "${mainTopic}"
 
 SUBTÓPICO A PESQUISAR E DOCUMENTAR:
@@ -1099,12 +1273,24 @@ Título: ${subtopic.title || subtopic.name}
 Descrição / Foco: ${subtopic.description || subtopic.goal || 'Aprofundamento técnico e boas práticas'}
 Camada Pretendida: ${subtopic.layer === 'actionable' ? 'Prática / Implementação / Código / Schema' : 'Conhecimento / Teoria / Padrões / Comparativo'}
 
-Gere o documento Markdown completo, rico e profissional sobre este subtópico agora.`;
+Gere o documento Markdown completo, rico e profissional sobre este subtópico em Português do Brasil agora.`;
 
     const result = await chatCompletion([
-        { role: 'system', content: SYSTEM_PROMPTS.synthesizeSubtopic(projectContext) },
+        { role: 'system', content: SYSTEM_PROMPTS.synthesizeSubtopic(projectContext, lang) },
         { role: 'user', content: userPrompt }
-    ], { temperature: 0.5, maxTokens: 3500 });
+    ], { temperature: 0.5, maxTokens: 3500, stage: 'synthesize', lang });
+
+    const trimmed = String(result.content || '').trim();
+    if (trimmed.length < 120) {
+        throw createClassifiedAiError({
+            errorCode: result.finishReason === 'length' ? 'TRUNCATED_RESPONSE' : 'EMPTY_RESPONSE',
+            rawMessage: `Insufficient synthesis content returned (${trimmed.length} chars, finishReason=${result.finishReason || 'unknown'}).`,
+            provider: result.provider,
+            providerName: result.providerName,
+            model: result.model,
+            stage: 'synthesize'
+        }, lang);
+    }
 
     return {
         content: result.content,

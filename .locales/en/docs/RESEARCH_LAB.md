@@ -57,7 +57,10 @@ Research definitions are never static. In AI Second Brain, we adopt the **Live P
   - **Supported Providers**: Google Gemini, OpenAI, Anthropic Claude, Groq Cloud, Local Ollama, and OpenRouter
   - **Configuration**: Keys and providers managed locally in `.env` and dynamically configurable via the web UI
 - **Zero Dependencies**: Native client implemented in `scripts/ai-gateway.js` using Node.js built-in modules (`https`, `http`, `fs`, `path`).
-- **Output Sanitization**: Defensive markdown fence handling (```json`) and resilient JSON extraction.
+- **Output Sanitization & Small-Model Resilience**: Tolerant extraction via `parseJsonLoose`, schema validation with 1 automatic repair retry during decomposition, and minimum-output validation during synthesis (preventing empty or truncated files on disk).
+- **Deterministic AI Error Triage via JEV Engine (`scripts/ai-error-decision-provider.js`)**: `AiErrorDecisionProvider extends IDecisionProvider` classifies AI errors in 0ms (zero tokens) — distinguishing insufficient credits (`402`), daily quota vs. temporary rate limit (`429`), context/TPM overflow (`413`), weak-model output failures (`WEAK_MODEL_OUTPUT`), auth (`401/403`), deprecated models (`404`), provider overload (`5xx`), and offline Ollama — rendering friendly diagnostic cards with direct action buttons (`⚙️ Switch Model / Provider`, `🔄 Try Again`) and collapsible technical details.
+- **100% Bilingual Generation & Messages (PT ⇄ EN)**: `SYSTEM_PROMPTS`, user prompts, `OVERVIEW.md`, frontmatter (`language`), footers, SSE progress events, and error messages strictly follow the project's active language (`brain.config.json` / `X-Brain-Lang`).
+- **Unit Tests**: Automated test coverage in `scripts/test-ai-error-jev.js` (`node scripts/test-ai-error-jev.js`).
 
 ---
 
@@ -101,3 +104,9 @@ Research definitions are never static. In AI Second Brain, we adopt the **Live P
   - Smart resume: pre-existing files are preserved without redundant synthesis
   - Automatic consolidation in `OVERVIEW.md` with relative navigable links
   - 3D Neural Planet integration (`scripts/scan-vault.js`) with layer-specific icons
+- [x] **Stage 4: JEV AI Error Resilience & Bilingual Generation (PT ⇄ EN)** (Completed 2026-12-10)
+  - Deterministic `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`) extending `IDecisionProvider`
+  - Friendly, actionable Cockpit diagnostics for exhausted credits, quota/rate limits, context overflow, and weak models, preserving already-generated files
+  - Resilient topic decomposition (`parseJsonLoose` + auto-repair) and minimum-output synthesis validation
+  - Fully bilingual `SYSTEM_PROMPTS`, `.md` documents, `OVERVIEW.md`, SSE events, and error messages (PT ⇄ EN)
+  - Automated unit test suite in `scripts/test-ai-error-jev.js`

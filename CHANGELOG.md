@@ -7,6 +7,27 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.5.9] — 2026-12-10
+
+### 🛡️ Classificador Unificado de Erros de IA (Motor JEV) & Research Lab Bilíngue (PT ⇄ EN)
+- **Motor JEV de Triagem de Erros de IA (`scripts/ai-error-decision-provider.js`)**:
+  - Criado `AiErrorDecisionProvider extends IDecisionProvider` (0ms, zero tokens, 100% determinístico) para classificar erros de provedores de IA em regras auditáveis (`JEV-ERR-CREDITS-402`, `JEV-ERR-QUOTA-DAILY`, `JEV-ERR-RATE-LIMIT-429`, `JEV-ERR-CONTEXT-413`, `JEV-ERR-WEAK-MODEL-JSON`, `JEV-ERR-WEAK-MODEL-EMPTY`, `JEV-ERR-AUTH-401`, `JEV-ERR-MODEL-404`, `JEV-ERR-PROVIDER-5XX`, `JEV-ERR-NETWORK-OLLAMA`, `JEV-ERR-TIMEOUT-408`).
+  - Mensagens amigáveis, títulos e sugestões de ação sempre resolvidos no idioma configurado no projeto (**PT** ou **EN**), sem vazar mensagens cruas em inglês das APIs externas.
+- **Resiliência para Modelos Menores no Research Lab (`scripts/ai-gateway.js` e `scripts/research-engine.js`)**:
+  - `decomposeResearchTopic` atualizado para usar `parseJsonLoose`, validação estrutural e **1 tentativa automática de reparo** antes de sinalizar falha de capacidade do modelo (`WEAK_MODEL_OUTPUT`).
+  - `synthesizeSubtopic` e `refineResearchPrompt` validam conteúdo mínimo para impedir gravação de arquivos `.md` vazios ou truncados.
+  - Limpeza automática de metadados de erro antigo (`lastError`, `lastErrorCode`, `lastRuleId`, `failedAt`) no `_meta.json` quando a pesquisa é concluída com sucesso.
+- **Geração de Conteúdo 100% Bilíngue no Research Lab (`scripts/ai-gateway.js`, `scripts/research-engine.js`, `server.js`)**:
+  - `SYSTEM_PROMPTS` (`refinePrompt`, `decompose`, `synthesizeSubtopic`), prompts de usuário, `OVERVIEW.md` inicial/consolidado, frontmatter (`language`), rodapés e eventos SSE respeitam o idioma ativo do projeto (`brain.config.json` / `X-Brain-Lang`).
+- **UX de Erros Acionáveis no Cockpit (`docs/brain-ui/app.js` e `docs/brain-ui/index.html`)**:
+  - Cards de diagnóstico amigáveis nos fluxos de Refinar Prompt, Decompor, Re-decompor e Síntese em Tempo Real, com botões diretos **`⚙️ Trocar Modelo / Provedor`** (modal `#aiSettingsModal` elevado para `z-index: 10080`) e **`🔄 Tentar Novamente`**, além de bloco recolhível com detalhes técnicos (`ruleId`, `errorCode`, erro bruto).
+  - Parada automática do spinner no card ativo (`.live-active` ➔ `⚠️ Interrompido` / `⚠️ Interrupted`) quando a síntese falha no meio da execução.
+  - `showAiErrorModal`, `renderAiSettingsQuotaBanner` e `testCurrentAiConnection` unificados ao payload JEV e bilíngues (PT ⇄ EN).
+- **Testes Unitários (`scripts/test-ai-error-jev.js`)**:
+  - Suite determinística cobrindo 13 cenários de erro de IA em PT e EN, `formatAiErrorResponse`, `parseJsonLoose` e `SYSTEM_PROMPTS` bilíngues.
+
+---
+
 ## [1.5.8] — 2026-11-17
 
 ### 🎨 UX/UI do Objetivo do Projeto & Reconhecimento Seguro de Tags Inline

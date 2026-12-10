@@ -20,9 +20,9 @@
 - **Context**: Passing large specification documents entirely to the model led to output token exhaustion (`max_tokens`) and repetition loops.
 - **Validated Pattern**: Semantic section routing. Scope and business rules populate `PROJECT.md`. Database schemas, tables, and endpoints populate `ARCHITECTURE.md`. High-density code files should be generated in dedicated calls with clean outputs.
 
-### Lesson: Universal Propagation of Quota Failures (429) and BYOK Resilience
-- **Context**: When encountering rate limits (`429 Rate Limit`), generic calls returned HTTP 500 without clear metadata, making the UI feel frozen.
-- **Validated Pattern**: All AI modules must propagate `quotaExceeded`, `isRateLimit`, `retryAfter`, and `providerName` while preserving the HTTP 429 status. The local client must alert the user and guide switching model or provider.
+### Lesson: Deterministic AI Error Triage via JEV Engine (402/429/413/Weak Model) & I18N
+- **Context**: AI provider failures (exhausted credits `402`, quota/rate limits `429`, payload/TPM overflow `413`, or malformed JSON/empty responses from smaller models) leaked raw English technical errors into the UI, making root-cause diagnosis unclear.
+- **Validated Pattern**: Every AI inference failure must go through `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, JEV pattern at 0ms/0 tokens), returning `errorCode`, `ruleId`, `decision`, `targetActions`, and user-friendly messages in the project's active language (`PT` or `EN`), keeping the raw error inside collapsible technical details and guiding model/provider switching without losing already-generated files.
 
 ### Lesson: Preserving Original Documents in `SPECS/`
 - **Context**: Briefing documents or PRDs provided at project kickoff risked being forgotten after contract generation.

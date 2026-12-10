@@ -20,9 +20,9 @@
 - **Contexto**: Documentos de especificação extensos passados inteiramente para o modelo geravam estouro de tokens de saída (`max_tokens`) e loops de repetição.
 - **Padrão Correto**: Roteamento semântico de seções. Escopo e regras de negócio alimentam o `PROJECT.md`. Esquemas de banco, tabelas e endpoints alimentam `ARCHITECTURE.md`. Arquivos com código de alta densidade devem ser gerados em chamadas dedicadas com retorno limpo.
 
-### Lição: Propagação Universal de Falhas de Cota (429) e Resiliência BYOK
-- **Contexto**: Quando ocorria limite de taxa (`429 Rate Limit`), chamadas genéricas retornavam HTTP 500 sem metadados claros, causando sensação de travamento na interface.
-- **Padrão Correto**: Todos os módulos de IA devem propagar `quotaExceeded`, `isRateLimit`, `retryAfter` e `providerName` preservando o status HTTP 429. O cliente local deve alertar o usuário e sugerir troca de modelo ou provedor.
+### Lição: Triagem Determinística de Erros de IA via Motor JEV (402/429/413/Modelo Fraco) e I18N
+- **Contexto**: Falhas de provedores de IA (créditos esgotados `402`, cota/rate limit `429`, payload/TPM excedido `413`, ou JSON malformado/resposta vazia de modelos menores) vazavam mensagens técnicas cruas em inglês para a interface, dificultando o diagnóstico pelo usuário.
+- **Padrão Correto**: Toda falha de inferência de IA deve passar pelo `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, padrão JEV em 0ms/0 tokens), retornando `errorCode`, `ruleId`, `decision`, `targetActions` e mensagens amigáveis no idioma ativo do projeto (`PT` ou `EN`), preservando o erro bruto apenas nos detalhes técnicos recolhíveis e guiando a troca de modelo/provedor sem perda dos arquivos já gerados.
 
 ### Lição: Preservação de Documentos de Origem em `SPECS/`
 - **Contexto**: Documentos de briefing ou PRDs fornecidos no início do projeto corriam o risco de ser esquecidos após a geração dos contratos.

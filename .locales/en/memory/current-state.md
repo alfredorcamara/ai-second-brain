@@ -1,12 +1,12 @@
 # AI Second Brain — Current State
 
-> Last updated: 2026-11-17
+> Last updated: 2026-12-10
 
-## Framework Status: 🟢 Operational (v1.5.2)
+## Framework Status: 🟢 Operational (v1.5.9)
 - **Visual Cockpit**: Executive dashboard, Markdown reader, 3D Neural Graph (Three.js), full AI bridge management (individual/batch creation and deletion with SSOT), and complete interactive modal shielding with static backdrops and ESC anti-discard protection.
 - **Bilingual Engine**: Instant dynamic switching between Portuguese and English backed by a protected `.locales/` vault.
-- **Universal AI Gateway (BYOK)**: Provider-agnostic support for Groq Cloud, OpenAI, Anthropic Claude, OpenRouter, and local Ollama.
-- **Autonomous Research Lab**: 2-layer decomposition (`knowledge/` and `actionable/`) with continuous refinement.
+- **Universal AI Gateway (BYOK)**: Provider-agnostic support for Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter, and local Ollama, with deterministic AI error triage via the JEV Engine (`AiErrorDecisionProvider` in `scripts/ai-error-decision-provider.js`).
+- **Autonomous Research Lab**: 2-layer decomposition (`knowledge/` and `actionable/`), small-model resilience (`parseJsonLoose` + auto-repair + minimum-output validation), actionable failure diagnostics (credits/quota/context/model), and 100% bilingual generation (PT ⇄ EN).
 - **Dual-Mode Quickstart**: Express setup (50ms) and guided technical interview with JEV engine (`RulesDecisionProvider`).
 - **Session Capture**: Intelligent Git-assisted session logging with mandatory human-in-the-loop review.
 - **Ask the Brain**: Global semantic search (`Ctrl+K`) with source citations and Zero Fabrication.

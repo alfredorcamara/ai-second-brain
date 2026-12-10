@@ -57,7 +57,10 @@ A definição de uma pesquisa não é estática. No AI Second Brain, adotamos o 
   - **Provedores Suportados**: Google Gemini, OpenAI, Anthropic Claude, Groq Cloud, Ollama Local e OpenRouter
   - **Configuração**: Chave e provedor gerenciados localmente em `.env` e configuráveis dinamicamente via interface web
 - **Zero Dependências**: Cliente nativo implementado em `scripts/ai-gateway.js` usando os módulos padrão do Node.js (`https`, `http`, `fs`, `path`).
-- **Sanitização de Saída**: Tratamento defensivo de fences markdown (` ```json `) e extração de estruturas válidas.
+- **Sanitização & Resiliência para Modelos Menores**: Extração tolerante via `parseJsonLoose`, validação de schema com 1 tentativa automática de reparo na decomposição e validação de saída mínima na síntese (evitando gravar arquivos vazios ou truncados).
+- **Triagem Determinística de Erros com Motor JEV (`scripts/ai-error-decision-provider.js`)**: `AiErrorDecisionProvider extends IDecisionProvider` classifica erros de IA em 0ms (zero tokens) — diferenciando falta de créditos (`402`), cota diária vs. rate limit temporário (`429`), contexto/TPM excedido (`413`), falha de qualidade/estrutura de modelo fraco (`WEAK_MODEL_OUTPUT`), autenticação (`401/403`), modelo descontinuado (`404`), sobrecarga (`5xx`) e Ollama offline — gerando cards amigáveis com botões de ação direta (`⚙️ Trocar Modelo / Provedor`, `🔄 Tentar Novamente`) e detalhes técnicos recolhíveis.
+- **Geração & Mensagens 100% Bilíngues (PT ⇄ EN)**: `SYSTEM_PROMPTS`, prompts de usuário, `OVERVIEW.md`, frontmatter (`language`), rodapés, eventos SSE e mensagens de erro respeitam o idioma configurado no projeto (`brain.config.json` / `X-Brain-Lang`).
+- **Testes Unitários**: Cobertura automatizada em `scripts/test-ai-error-jev.js` (`node scripts/test-ai-error-jev.js`).
 
 ---
 
@@ -101,4 +104,10 @@ A definição de uma pesquisa não é estática. No AI Second Brain, adotamos o 
   - Resumabilidade inteligente: arquivos pré-existentes são preservados sem retrabalho
   - Consolidação automática em `OVERVIEW.md` com links relativos navegáveis
   - Integração com o Grafo Neural 3D (`scripts/scan-vault.js`) com ícones específicos para cada camada de pesquisa
+- [x] **Etapa 4: Resiliência JEV de Erros de IA & Geração Bilíngue (PT ⇄ EN)** (Concluído em 2026-12-10)
+  - Classificador determinístico `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`) estendendo `IDecisionProvider`
+  - Diagnóstico amigável e acionável no Cockpit para créditos esgotados, cota/rate limit, limite de contexto e modelos fracos, com preservação do progresso salvo
+  - Resiliência na decomposição (`parseJsonLoose` + reparo automático) e validação de saída mínima na síntese
+  - `SYSTEM_PROMPTS`, documentos `.md`, `OVERVIEW.md`, eventos SSE e mensagens de erro totalmente bilíngues (PT ⇄ EN)
+  - Suite de testes unitários em `scripts/test-ai-error-jev.js`
 

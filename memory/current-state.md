@@ -1,12 +1,12 @@
 # Estado Atual do AI Second Brain
 
-> Última atualização: 2026-11-17
+> Última atualização: 2026-12-10
 
-## Status do Framework: 🟢 Operacional (v1.5.2)
+## Status do Framework: 🟢 Operacional (v1.5.9)
 - **Cockpit Visual**: Dashboard executivo, visualizador Markdown, Grafo Neural 3D (Three.js), gestão completa de pontes de IA (criação/exclusão individual e em lote com SSOT) e blindagem de modais interativos com backdrop estático e proteção anti-descarte via ESC.
 - **Motor Multilíngue (Bilingual Engine)**: Alternância dinâmica instantânea entre Português e Inglês com cofre protegido em `.locales/`.
-- **Universal AI Gateway (BYOK)**: Suporte agnóstico a Groq Cloud, OpenAI, Anthropic Claude, OpenRouter e Ollama Local.
-- **Autonomous Research Lab**: Decomposição em 2 camadas (`knowledge/` e `actionable/`) com refinamento contínuo.
+- **Universal AI Gateway (BYOK)**: Suporte agnóstico a Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter e Ollama Local, com triagem determinística de erros via Motor JEV (`AiErrorDecisionProvider` em `scripts/ai-error-decision-provider.js`).
+- **Autonomous Research Lab**: Decomposição em 2 camadas (`knowledge/` e `actionable/`), resiliência para modelos menores (`parseJsonLoose` + auto-reparo + validação mínima), diagnóstico amigável de falhas (créditos/cota/contexto/modelo) e geração 100% bilíngue (PT ⇄ EN).
 - **Quickstart Dual-Mode**: Criação expressa (50ms) e sabatina técnica guiada com motor JEV (RulesDecisionProvider).
 - **Session Capture**: Registro inteligente de sessões via telemetria Git com aprovação humana obrigatória.
 - **Pergunte ao Cérebro (Ask the Brain)**: Busca semântica global (`Ctrl+K`) com citação direta de fontes e Zero Fabricação.

@@ -360,6 +360,12 @@ In [`scripts/quickstart-grill.js`](../scripts/quickstart-grill.js), when the dev
    If the user asks *"add column tax_id to customers table"*, the engine classifies the intent in 0ms as `ARCHITECTURE_DATA` (`targetDocs: ['ARCHITECTURE.md']`).  
    Only the architecture contract is updated, shielding `PROJECT.md` and `CURRENT_STATE.md` from cross-contamination.
 
+### 3. Real Production Case in the Unified AI Error Classifier (Research Lab & AI Gateway):
+In [`scripts/ai-error-decision-provider.js`](../scripts/ai-error-decision-provider.js), `AiErrorDecisionProvider` extends `IDecisionProvider` to triage AI provider failures in **0ms and zero tokens** (precisely when the LLM has failed and cannot diagnose itself):
+- Classifies typed error state (`statusCode`, `rawMessage`, `provider`, `model`, `retryAfter`, `stage`) into auditable rules (`JEV-ERR-CREDITS-402`, `JEV-ERR-QUOTA-DAILY`, `JEV-ERR-CONTEXT-413`, `JEV-ERR-WEAK-MODEL-JSON`, `JEV-ERR-AUTH-401`, `JEV-ERR-NETWORK-OLLAMA`, etc.).
+- Returns actionable decisions (`ADD_CREDITS`, `SWITCH_MODEL`, `CHECK_API_KEY`, `RETRY_BACKOFF`, `RETRY_NOW`), `targetActions` driving Cockpit UI buttons, and bilingual user-friendly messages (**PT ⇄ EN**).
+- Verified by an offline deterministic test suite in [`scripts/test-ai-error-jev.js`](../scripts/test-ai-error-jev.js).
+
 ---
 
 ## 6. Part 5: Ready-to-Use Prompts for Your IDE Chat
