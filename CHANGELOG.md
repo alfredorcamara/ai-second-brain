@@ -20,7 +20,8 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
   - Telemetria de cota compatível com **qualquer API Key comum** (sem exigir Admin Key): leitura de cabeçalhos `x-ratelimit-*` / `anthropic-ratelimit-*` e saldo da chave como bônus quando OpenRouter estiver ativo (`/api/v1/key`).
 - **Nova Aba `💚 Economia de IA` no Cockpit (`docs/brain-ui/`)**:
   - 4 KPIs no topo (Consumido, Custo Estimado, Economizado e Eficiência do Cérebro em donut SVG), gráfico diário SVG (Consumo vs. Economia), breakdown por estratégia, card de Saúde da Cota, tabela por provedor/modelo, feed de atividade recente, filtros (período/projeto/provedor), toggle `USD ⇄ BRL` (taxa manual), exportação CSV, modal *Como calculamos* e atualização ao vivo via SSE (`usage-updated`).
-  - Mini-widget de consumo/eficiência na barra superior e resumo de tokens/reaproveitamento ao finalizar pesquisas no Research Lab.
+  - Mini-widget de consumo/eficiência na barra superior (`💚 86.7k · 93%`) e resumo de tokens/reaproveitamento ao finalizar pesquisas no Research Lab.
+  - **Redesign Compacto e Responsivo da Topbar (`index.html`, `style.css`, `vault.js`, `app.js`)**: remoção da pílula redundante de versão no topo (preservada no rodapé da sidebar), conversão de *Ao Vivo (Disco)* e *Conectar Pasta* em botões-ícone `32×32px` no mesmo padrão visual do Grafo 3D com tooltips bilíngues dinâmicos, divisor vertical separando Ações de IA de Utilidades, preservação de `🌐 PT | EN` e breakpoints responsivos (`1360px`, `1200px`, `1060px`) para notebooks.
   - Vitrine interativa adicionada à Demo pública (`demo-mode.js`).
 - **Correção & Testes**:
   - Corrigido bug em `scripts/locale-docs-manager.js` (`aiGateway.callChatCompletion` ➔ `aiGateway.chatCompletion`) na tradução de arquivos customizados com IA.
