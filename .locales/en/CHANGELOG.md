@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] — 2026-12-10
+
+### 💚 AI Economy & Consumption Dashboard (Local FinOps · Zero Admin Key)
+- **Local Telemetry Ledger (`scripts/usage-ledger.js` and `scripts/ai-pricing.js`)**:
+  - 100% private local logging in `.brain-telemetry/usage-YYYY-MM.jsonl` (ignored by `.gitignore`) storing **numeric metadata only** (provider, model, stage, tokens, estimated cost, and timestamp — zero prompts, zero source code).
+  - Editable reference pricing table in `config/ai-pricing.json`, dynamic OpenRouter pricing capture, and `$0.00` cost for local Ollama and `:free` models.
+  - Transparent split between **🟢 Measured** savings (memory/disk cache hits and Research Lab `.md` file reuse via `tokens:` frontmatter) and **🟡 Estimated** savings (0ms JEV decisions and surgical context in *Ask the Brain*), plus **🛟 Automatically recovered failures** (without inflating USD totals).
+- **Persistent Disk Cache & Monthly Budget Alert (`scripts/ai-gateway.js`)**:
+  - Optional persistent disk cache in `.brain-telemetry/cache/` (toggleable in UI with a *Clear Cache* button) to retain token savings across server restarts.
+  - Configurable monthly budget alert (visual warning at 80% of the USD cap) and quota health compatible with **any standard API Key** (`x-ratelimit-*` / `anthropic-ratelimit-*` headers + optional OpenRouter key balance).
+- **New `💚 AI Economy` Cockpit Tab & UX/UI Refinements (`docs/brain-ui/`)**:
+  - Top 4 KPIs (Consumed, Estimated Cost, Saved, Brain Efficiency SVG donut), adaptive SVG chart, strategy breakdown, Quota Health card, provider/model breakdown table, local-timezone Recent Activity feed, contextual `?` help modals, `USD ⇄ BRL` toggle, CSV export, and live SSE updates (`usage-updated`).
+  - **Compact Responsive Topbar Redesign**: removed redundant topbar version pill (kept in sidebar footer), converted *Live (Disk)* and *Connect Folder* into `32×32px` icon buttons matching the 3D Graph style with bilingual tooltips, preserved `🌐 PT | EN`, and added responsive laptop breakpoints (`1360px`, `1200px`, `1060px`).
+  - **Clean Project Cards + `⊞ Cards ⇄ ☰ List` Toggle**: decluttered project cards (folder path moved to tooltip, thin governance progress bar + 4 inline clickable mini-chips, unified footer with `Open →`) plus a tabular **Compact List** mode (aligned columns for Project, `fit-content` Stack badge, integrated Status pill, Governance, Metrics, and Actions) persisted in `localStorage`.
+  - Interactive showcase synced to the public Demo (`demo-mode.js` and `demo/index.html`).
+- **Fixes & Tests**:
+  - Fixed `aiGateway.callChatCompletion` ➔ `aiGateway.chatCompletion` in `scripts/locale-docs-manager.js`.
+  - Added unit test suite `scripts/test-usage-ledger.js`.
+
+---
+
+## [1.5.9] — 2026-12-10
+
+### 🛡️ Unified AI Error Classifier (JEV Engine) & Bilingual Research Lab (PT ⇄ EN)
+- **JEV Deterministic AI Error Triage (`scripts/ai-error-decision-provider.js`)**: 0ms, zero-token error classification into auditable rules (`JEV-ERR-*`) with localized PT/EN titles, explanations, and actionable hints.
+- **Small-Model Resilience & Automatic `max_tokens` Downscaling (`scripts/ai-gateway.js`, `scripts/research-engine.js`)**: automatic retry with reduced `max_tokens` on OTPM/token-limit errors, `parseJsonLoose` + JSON auto-repair, and minimum-content validation.
+- **100% Bilingual Research Lab**: `SYSTEM_PROMPTS`, `OVERVIEW.md`, frontmatter `language`, SSE events, and actionable error cards follow the active project language (`PT ⇄ EN`).
+
+---
+
 ## [1.5.8] — 2026-11-17
 
 ### 🎨 Project Goal UX/UI & Safe Inline Tag Rendering

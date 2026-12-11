@@ -3,7 +3,7 @@
 > Última atualização: 2026-12-10
 
 ## Status do Framework: 🟢 Operacional (v1.6.0)
-- **Cockpit Visual**: Dashboard executivo, visualizador Markdown, Grafo Neural 3D (Three.js), **Painel de Economia & Consumo de IA** (FinOps local BYOK com selos Medido vs. Estimado, gráfico adaptativo SVG, modais educativos `?`, USD⇄BRL, CSV e cache persistente), **Topbar compacta e responsiva** para notebooks, gestão completa de pontes de IA e blindagem de modais interativos.
+- **Cockpit Visual**: Dashboard executivo com **Cards Clean + Lista Compacta (`⊞ Cards ⇄ ☰ Lista`)**, visualizador Markdown, Grafo Neural 3D (Three.js), **Painel de Economia & Consumo de IA** (FinOps local BYOK com selos Medido vs. Estimado, gráfico adaptativo SVG, modais educativos `?`, USD⇄BRL, CSV e cache persistente), **Topbar compacta e responsiva** para notebooks, gestão completa de pontes de IA e blindagem de modais interativos.
 - **Motor Multilíngue (Bilingual Engine)**: Alternância dinâmica instantânea entre Português e Inglês com cofre protegido em `.locales/`.
 - **Universal AI Gateway (BYOK)**: Suporte agnóstico a Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter e Ollama Local, com triagem determinística de erros via Motor JEV (`AiErrorDecisionProvider` em `scripts/ai-error-decision-provider.js`).
 - **Autonomous Research Lab**: Decomposição em 2 camadas (`knowledge/` e `actionable/`), resiliência para modelos menores (`parseJsonLoose` + auto-reparo + validação mínima), diagnóstico amigável de falhas (créditos/cota/contexto/modelo) e geração 100% bilíngue (PT ⇄ EN).

@@ -1471,106 +1471,115 @@ function updateProjectStacksFilterSelect() {
     stackSelect.innerHTML = html;
 }
 
+let projectsViewMode = (typeof localStorage !== 'undefined' && localStorage.getItem('asb-projects-view-mode') === 'list') ? 'list' : 'grid';
+
+function setProjectsViewMode(mode) {
+    projectsViewMode = mode === 'list' ? 'list' : 'grid';
+    try { localStorage.setItem('asb-projects-view-mode', projectsViewMode); } catch (_) {}
+    document.querySelectorAll('#projViewModeToggle .proj-vt-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === projectsViewMode);
+    });
+    applyDashboardProjectFilters();
+}
+window.setProjectsViewMode = setProjectsViewMode;
+
 function renderSingleProjectCardHtml(p) {
     return `
-        <div class="dash-card proj-dashboard-card" onclick="openProjectWorkspace('${p.folderName}')">
-            <div>
-                <!-- Header (Apenas o nome do projeto e status, sem avatar) -->
-                <div class="proj-card-header">
-                    <div class="proj-card-main-info">
-                        <div class="proj-card-title-row">
-                            <h3 class="proj-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</h3>
-                            <span class="proj-status-chip ${p.statusClass}">
-                                <span class="proj-pulse-dot ${p.statusColor}"></span>
-                                ${p.statusBadge}
-                            </span>
-                        </div>
-                        <div class="proj-card-sub-row">
-                            <span class="proj-card-path">projects/${p.folderName}/</span>
-                            <span class="proj-stack-chip" title="Stack de Tecnologia">
-                                <span>${p.stackIcon}</span> ${escapeHtml(p.stack)}
-                            </span>
-                        </div>
-                    </div>
+        <div class="dash-card proj-dashboard-card proj-card-clean" onclick="openProjectWorkspace('${p.folderName}')">
+            <div class="proj-clean-top">
+                <div class="proj-card-title-row">
+                    <h3 class="proj-card-title" title="${escapeHtml(p.title)} · projects/${p.folderName}/">${escapeHtml(p.title)}</h3>
+                    <span class="proj-status-chip ${p.statusClass}">
+                        <span class="proj-pulse-dot ${p.statusColor}"></span>
+                        ${p.statusBadge}
+                    </span>
                 </div>
-
-                <!-- Descrição -->
-                <p class="proj-card-desc" style="margin-top: 12px;" title="${escapeHtml(p.desc)}">
+                <div class="proj-clean-stack-row">
+                    <span class="proj-stack-chip proj-stack-clean" title="${escapeHtml(p.stack)} · projects/${p.folderName}/">
+                        <span>${p.stackIcon}</span> <span class="proj-stack-text">${escapeHtml(p.stack)}</span>
+                    </span>
+                </div>
+                <p class="proj-card-desc proj-desc-clean" title="${escapeHtml(p.desc)}">
                     ${escapeHtml(p.desc)}
                 </p>
             </div>
 
-            <!-- Barra de Governança com Explicação e Breakdown dos 4 Contratos -->
-            <div class="proj-gov-container" onclick="event.stopPropagation(); showGovernanceExplainer('${p.folderName}', ${p.govPercent}, ${p.hasProjectMd}, ${p.hasCurrentState}, ${p.hasArchitecture}, ${p.hasDecisions})" style="cursor: pointer;" title="Clique para ver o detalhamento do cálculo de governança">
-                <div class="proj-gov-header">
-                    <span class="proj-gov-label">
-                        <span class="proj-gov-shield-icon" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                                <path d="m9 12 2 2 4-4"></path>
-                            </svg>
-                        </span>
-                        Governança de Arquitetura
-                        <span class="proj-gov-info-btn" title="O que significa este percentual? (Clique para ver o detalhamento)" aria-label="Informações sobre governança">
-                            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="10"></circle>
-                                <line x1="12" y1="16" x2="12" y2="12"></line>
-                                <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                            </svg>
-                        </span>
-                    </span>
-                    <span class="proj-gov-val ${p.govPercent === 100 ? 'is-100' : 'is-partial'}">${p.govPercent}% Conforme</span>
+            <!-- Governança Clean em 1 linha + barra fina -->
+            <div class="proj-gov-clean" onclick="event.stopPropagation(); showGovernanceExplainer('${p.folderName}', ${p.govPercent}, ${p.hasProjectMd}, ${p.hasCurrentState}, ${p.hasArchitecture}, ${p.hasDecisions})" title="Clique para ver o detalhamento do cálculo de governança">
+                <div class="proj-gov-clean-head">
+                    <span class="proj-gov-clean-label">🛡️ Governança</span>
+                    <span class="proj-gov-val ${p.govPercent === 100 ? 'is-100' : 'is-partial'}">${p.govPercent}%</span>
                 </div>
-                <div class="proj-gov-track">
+                <div class="proj-gov-track proj-gov-track-thin">
                     <div class="proj-gov-fill" style="width: ${p.govPercent}%; background: ${p.govBarColor};"></div>
                 </div>
-                <!-- Pílulas dos 4 Contratos (+25% cada) -->
-                <div class="proj-gov-pills">
-                    <span class="gov-pill ${p.hasProjectMd ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasProjectMd ? `navigateTo('projects/${p.folderName}/PROJECT.md')` : `initializeContract('PROJECT.md')`}" title="${p.hasProjectMd ? '✓ PROJECT.md ativo (Clique para visualizar)' : '⚠️ Clique para inicializar PROJECT.md'}">
-                        ${p.hasProjectMd ? '✓ PROJECT' : '+ PROJECT'}
-                    </span>
-                    <span class="gov-pill ${p.hasCurrentState ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasCurrentState ? `navigateTo('projects/${p.folderName}/CURRENT_STATE.md')` : `initializeContract('CURRENT_STATE.md')`}" title="${p.hasCurrentState ? '✓ CURRENT_STATE.md ativo (Clique para visualizar)' : '⚠️ Clique para inicializar CURRENT_STATE.md'}">
-                        ${p.hasCurrentState ? '✓ STATE' : '+ STATE'}
-                    </span>
-                    <span class="gov-pill ${p.hasArchitecture ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasArchitecture ? `navigateTo('projects/${p.folderName}/ARCHITECTURE.md')` : `initializeContract('ARCHITECTURE.md')`}" title="${p.hasArchitecture ? '✓ ARCHITECTURE.md ativo (Clique para visualizar)' : '⚠️ Clique para inicializar ARCHITECTURE.md'}">
-                        ${p.hasArchitecture ? '✓ ARCH' : '+ ARCH'}
-                    </span>
-                    <span class="gov-pill ${p.hasDecisions ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasDecisions ? `openProjectWorkspace('${p.folderName}', 'overview')` : `createNewDecisionRecord('${p.folderName}')`}" title="${p.hasDecisions ? '✓ Decisões registradas (Clique para ver no Workspace)' : '⚠️ Clique para registrar a primeira decisão (ADR-001) e bater 100%!'}">
-                        ${p.hasDecisions ? '✓ DECISIONS' : '+ DECISIONS'}
-                    </span>
+                <div class="proj-gov-inline-chips">
+                    <span class="gov-mini-chip ${p.hasProjectMd ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasProjectMd ? `navigateTo('projects/${p.folderName}/PROJECT.md')` : `initializeContract('PROJECT.md')`}" title="${p.hasProjectMd ? '✓ PROJECT.md ativo (Clique para abrir)' : '⚠️ Clique para inicializar PROJECT.md'}">${p.hasProjectMd ? '✓' : '+'} PROJ</span>
+                    <span class="gov-mini-chip ${p.hasCurrentState ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasCurrentState ? `navigateTo('projects/${p.folderName}/CURRENT_STATE.md')` : `initializeContract('CURRENT_STATE.md')`}" title="${p.hasCurrentState ? '✓ CURRENT_STATE.md ativo (Clique para abrir)' : '⚠️ Clique para inicializar CURRENT_STATE.md'}">${p.hasCurrentState ? '✓' : '+'} STATE</span>
+                    <span class="gov-mini-chip ${p.hasArchitecture ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasArchitecture ? `navigateTo('projects/${p.folderName}/ARCHITECTURE.md')` : `initializeContract('ARCHITECTURE.md')`}" title="${p.hasArchitecture ? '✓ ARCHITECTURE.md ativo (Clique para abrir)' : '⚠️ Clique para inicializar ARCHITECTURE.md'}">${p.hasArchitecture ? '✓' : '+'} ARCH</span>
+                    <span class="gov-mini-chip ${p.hasDecisions ? 'valid' : 'pending'}" onclick="event.stopPropagation(); ${p.hasDecisions ? `openProjectWorkspace('${p.folderName}', 'overview')` : `createNewDecisionRecord('${p.folderName}')`}" title="${p.hasDecisions ? '✓ Decisões (ADRs) registradas' : '⚠️ Clique para registrar a primeira decisão (ADR-001)'}">${p.hasDecisions ? '✓' : '+'} ADR</span>
                 </div>
             </div>
 
-            <!-- Quick Stats Strip -->
-            <div class="proj-quick-stats">
-                <div class="pqs-chip" title="Documentos e especificações indexados">
-                    <span>📄</span> <strong>${p.totalDocs}</strong> docs
+            <!-- Rodapé Unificado: Métricas discretas + Ações sutis -->
+            <div class="proj-clean-footer">
+                <div class="proj-clean-metrics">
+                    <span title="Documentos e especificações indexados">📄 <strong>${p.totalDocs}</strong></span>
+                    <span class="proj-metric-sep">·</span>
+                    <span title="Pesquisas no Research Lab">🔬 <strong>${p.totalLabs}</strong></span>
                 </div>
-                <div class="pqs-chip" title="Pesquisas e Experimentos de IA">
-                    <span>🔬</span> <strong>${p.totalLabs}</strong> ${p.totalLabs === 1 ? 'lab' : 'labs'}
-                </div>
-                <div class="pqs-chip" title="Contratos vivos (PROJECT, CURRENT_STATE, ARCHITECTURE, DECISIONS)">
-                    <span>🛡️</span> <strong>${p.contractsFound}/4</strong> contratos
+                <div class="proj-clean-actions">
+                    <button class="proj-icon-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'graph')" title="Explorar Grafo Neural 3D" aria-label="Grafo 3D">🔮</button>
+                    ${p.totalLabs > 0 ? `<button class="proj-icon-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'research')" title="Abrir Research Lab (${p.totalLabs})" aria-label="Research Lab">🔬</button>` : ''}
+                    <button class="proj-icon-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'settings')" title="Gerenciar Projeto" aria-label="Gerenciar">⚙️</button>
+                    <button class="proj-open-link" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'overview')" title="Abrir Workspace">Abrir →</button>
                 </div>
             </div>
+        </div>
+    `;
+}
 
-            <!-- Ações Rápidas -->
-            <div class="dash-card-actions" style="margin-top: 2px;">
-                <button class="btn-dash-act primary" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'overview')" title="Abrir Dashboard Completo">
-                    🚀 Workspace
-                </button>
-                <button class="btn-dash-act neural-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'graph')" title="Explorar Grafo Neural 3D">
-                    🔮 Grafo 3D
-                </button>
-                ${p.totalLabs > 0 ? `
-                    <button class="btn-dash-act lab-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'research')" title="Ver Experimentos de Pesquisa">
-                        🔬 Labs (${p.totalLabs})
-                    </button>
-                ` : `
-                    <button class="btn-dash-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'settings')" title="Configurar Projeto">
-                        ⚙️ Gerenciar
-                    </button>
-                `}
+function renderSingleProjectListRowHtml(p) {
+    const missing = [];
+    if (!p.hasProjectMd) missing.push('PROJ');
+    if (!p.hasCurrentState) missing.push('STATE');
+    if (!p.hasArchitecture) missing.push('ARCH');
+    if (!p.hasDecisions) missing.push('ADR');
+    const missingText = missing.length > 0 ? ` · falta ${missing.join(', ')}` : '';
+
+    return `
+        <div class="proj-list-row" onclick="openProjectWorkspace('${p.folderName}')">
+            <div class="proj-list-main">
+                <div class="proj-list-title-wrap">
+                    <div class="proj-list-title" title="${escapeHtml(p.title)} · projects/${p.folderName}/">${escapeHtml(p.title)}</div>
+                    <div class="proj-list-desc" title="${escapeHtml(p.desc)}">${escapeHtml(p.desc)}</div>
+                </div>
+            </div>
+            <div class="proj-list-stack-cell">
+                <span class="proj-stack-chip proj-stack-clean proj-list-stack" title="${escapeHtml(p.stack)}">
+                    <span>${p.stackIcon}</span><span class="proj-stack-text">${escapeHtml(p.stack)}</span>
+                </span>
+            </div>
+            <div class="proj-list-status-cell">
+                <span class="proj-status-chip ${p.statusClass} proj-list-status">
+                    <span class="proj-pulse-dot ${p.statusColor}"></span>${p.statusBadge}
+                </span>
+            </div>
+            <div class="proj-list-gov" onclick="event.stopPropagation(); showGovernanceExplainer('${p.folderName}', ${p.govPercent}, ${p.hasProjectMd}, ${p.hasCurrentState}, ${p.hasArchitecture}, ${p.hasDecisions})" title="Governança de Arquitetura: ${p.govPercent}%${missingText} (Clique para detalhar)">
+                <div class="proj-gov-track proj-gov-track-thin" style="width:56px;">
+                    <div class="proj-gov-fill" style="width: ${p.govPercent}%; background: ${p.govBarColor};"></div>
+                </div>
+                <span class="proj-gov-val ${p.govPercent === 100 ? 'is-100' : 'is-partial'}" style="font-size:11.5px;">${p.govPercent}%</span>
+                ${missing.length > 0 ? `<span class="proj-list-missing">+${missing[0]}</span>` : ''}
+            </div>
+            <div class="proj-list-metrics">
+                <span title="Documentos indexados">📄 ${p.totalDocs}</span>
+                <span title="Research Labs">🔬 ${p.totalLabs}</span>
+            </div>
+            <div class="proj-clean-actions">
+                <button class="proj-icon-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'graph')" title="Grafo Neural 3D" aria-label="Grafo 3D">🔮</button>
+                <button class="proj-icon-act" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'settings')" title="Gerenciar Projeto" aria-label="Gerenciar">⚙️</button>
+                <button class="proj-open-link" onclick="event.stopPropagation(); openProjectWorkspace('${p.folderName}', 'overview')" title="Abrir Workspace">Abrir →</button>
             </div>
         </div>
     `;
@@ -1697,9 +1706,17 @@ function applyDashboardProjectFilters() {
         return;
     }
 
+    // Sincroniza estado visual do toggle Grid/Lista
+    document.querySelectorAll('#projViewModeToggle .proj-vt-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === projectsViewMode);
+    });
+    slot.classList.toggle('proj-list-mode', projectsViewMode === 'list');
+
     let html = '';
     filtered.forEach(p => {
-        html += renderSingleProjectCardHtml(p);
+        html += projectsViewMode === 'list'
+            ? renderSingleProjectListRowHtml(p)
+            : renderSingleProjectCardHtml(p);
     });
 
     slot.innerHTML = html;

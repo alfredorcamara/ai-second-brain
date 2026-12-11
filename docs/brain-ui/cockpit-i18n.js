@@ -254,6 +254,11 @@
         "Ver Experimentos de Pesquisa": "View Research Experiments",
         "Configurar Projeto": "Configure Project",
         "Projeto arquitetado e governado pelos contratos do AI Second Brain.": "Project architected and governed by AI Second Brain contracts.",
+        "Visualização em Cards": "Card View",
+        "Visualização em Lista Compacta": "Compact List View",
+        "Lista": "List",
+        "Abrir →": "Open →",
+        "🛡️ Governança": "🛡️ Governance",
 
         // ============================================================
         // SOLUTION DOCUMENTATION VIEW (#solutionDocsView) — Complete
