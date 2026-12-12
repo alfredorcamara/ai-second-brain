@@ -259,6 +259,9 @@
         "Lista": "List",
         "Abrir →": "Open →",
         "🛡️ Governança": "🛡️ Governance",
+        "Retomar Pesquisa": "Resume Research",
+        "✅ Já no disco": "✅ Already on disk",
+        "⚠️ Parcial": "⚠️ Partial",
 
         // ============================================================
         // SOLUTION DOCUMENTATION VIEW (#solutionDocsView) — Complete

@@ -9341,8 +9341,23 @@ function renderResearchCardHtml(r) {
     const versionNum = history.length > 0 ? history.length : 1;
     const knowledgeCount = (r.knowledgeFiles || []).length;
     const actionableCount = (r.actionableFiles || []).length;
-    const totalDocs = knowledgeCount + actionableCount + (r.hasOverview ? 1 : 0);
+    const diskSubtopicDocs = knowledgeCount + actionableCount;
+    const plannedSubtopics = (meta.subtopics || []).length;
+    const isFailed = r.status === 'failed';
+    const isPartial = isFailed || (r.status !== 'completed' && diskSubtopicDocs > 0 && (plannedSubtopics === 0 || diskSubtopicDocs < plannedSubtopics));
+    const totalDocs = diskSubtopicDocs + (r.hasOverview ? 1 : 0);
     const sizeFormatted = r.totalSizeKb && parseFloat(r.totalSizeKb) > 0 ? `${r.totalSizeKb} KB` : '0 KB';
+
+    const statusBadgeClass = r.status === 'completed' ? 'completed' : (isPartial ? 'partial' : '');
+    const statusBadgeText = r.status === 'completed'
+        ? '✓ Concluído'
+        : (isPartial
+            ? `⚠️ Parcial${plannedSubtopics > 0 ? ` (${diskSubtopicDocs}/${plannedSubtopics})` : ''}`
+            : '🟢 Ativo');
+    const primaryActionIcon = r.status === 'completed' ? '🔄' : '▶️';
+    const primaryActionLabel = r.status === 'completed'
+        ? 'Recalcular / Atualizar'
+        : (isPartial ? 'Retomar Pesquisa' : 'Pesquisar Agora');
 
     return `
         <div class="rl-card" id="card-research-${escapeHtml(r.slug)}">
@@ -9359,7 +9374,7 @@ function renderResearchCardHtml(r) {
                         </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-                        <span class="rl-card-status-badge ${r.status === 'completed' ? 'completed' : ''}" id="status-badge-${escapeHtml(r.slug)}">${r.status === 'completed' ? '✓ Concluído' : '🟢 Ativo'}</span>
+                        <span class="rl-card-status-badge ${statusBadgeClass}" id="status-badge-${escapeHtml(r.slug)}" ${isPartial ? 'style="background:rgba(245,158,11,0.14);border-color:rgba(245,158,11,0.45);color:#fbbf24;"' : ''}>${statusBadgeText}</span>
                         <!-- Melhoria 5: Lixeira discreta com hover seguro e alerta -->
                         <button class="btn-rl-del" title="Excluir este laboratório de pesquisa e seus arquivos" onclick="confirmDeleteResearchLab('${escapeHtml(r.slug)}', '${escapeHtml(topic).replace(/'/g, "\\'")}')">🗑️</button>
                     </div>
@@ -9415,7 +9430,7 @@ function renderResearchCardHtml(r) {
             <!-- Ações do Card (Grid Harmônico e Proporcional com Melhoria 1: Acentos Temáticos) -->
             <div class="rl-card-actions">
                 <button class="btn-rl-action primary" onclick="startResearchExecution('${escapeHtml(r.slug)}')">
-                    <span>${r.status === 'completed' ? '🔄' : '▶️'}</span> ${r.status === 'completed' ? 'Recalcular / Atualizar' : 'Pesquisar Agora'}
+                    <span>${primaryActionIcon}</span> ${primaryActionLabel}
                 </button>
                 <button class="btn-rl-action btn-rl-subtopics" onclick="openDecomposeModal('${escapeHtml(r.slug)}')" title="Ver estrutura detalhada de subtópicos e arquivos">
                     <span>🧩</span> Subtópicos & Arquivos
@@ -10043,6 +10058,23 @@ async function submitPromptVivoUpdate(e) {
 }
 
 /**
+ * Busca a lista atualizada de pesquisas do disco para evitar estado stale em memória
+ */
+async function fetchFreshResearch(proj, slug) {
+    if (!proj || !isLocalEnvironment()) {
+        return (currentResearchesList || []).find(r => r.slug === slug) || null;
+    }
+    try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(proj)}/research`);
+        if (res.ok) {
+            const data = await res.json();
+            currentResearchesList = data.researches || [];
+        }
+    } catch (_) { }
+    return (currentResearchesList || []).find(r => r.slug === slug) || null;
+}
+
+/**
  * Abre o catálogo de subtópicos e documentos de uma pesquisa
  */
 async function openDecomposeModal(slug) {
@@ -10050,17 +10082,20 @@ async function openDecomposeModal(slug) {
     if (!modal || !currentProject) return;
 
     activeResearchSlug = slug;
-    const research = currentResearchesList.find(r => r.slug === slug);
-    if (!research) {
-        alert('Pesquisa não encontrada.');
-        return;
-    }
 
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
 
     // Se estiver em execução ao vivo ativa para esta mesma pesquisa, preserva a tela de live progress
     if (isResearchRunningLive && activeLiveSlug === slug) {
+        return;
+    }
+
+    // Sempre sincroniza com o disco antes de abrir o catálogo (evita lista desatualizada após erro parcial)
+    const research = await fetchFreshResearch(currentProject, slug);
+    if (!research) {
+        closeDecomposeModal();
+        alert('Pesquisa não encontrada.');
         return;
     }
 
@@ -10091,45 +10126,62 @@ function renderDecomposeModalContent(research) {
 
     if (titleEl) titleEl.textContent = `Subtópicos & Arquivos: ${topic}`;
 
-    // Verifica se já existem arquivos gerados no disco ou em meta
+    // Reconcilia os arquivos reais no disco com os metadados de _meta.json (nunca esconde arquivos já salvos)
     const generated = meta.generatedFiles || [];
     const knowledgeFiles = research.knowledgeFiles || [];
     const actionableFiles = research.actionableFiles || [];
+    const hasDiskListing = Array.isArray(research.knowledgeFiles) || Array.isArray(research.actionableFiles);
     const hasFiles = generated.length > 0 || knowledgeFiles.length > 0 || actionableFiles.length > 0;
 
     if (hasFiles) {
-        // Monta a lista completa a partir dos arquivos reais
-        let allItems = [];
+        const metaByPath = new Map();
+        generated.forEach(g => {
+            if (!g) return;
+            const fileName = g.file || (g.path ? g.path.split('/').pop() : '');
+            const relPath = g.path || (fileName ? `${g.layer === 'actionable' ? 'actionable' : 'knowledge'}/${fileName}` : '');
+            if (relPath) {
+                metaByPath.set(relPath, {
+                    title: g.title || formatTitleFromFilename(fileName),
+                    description: g.description || '',
+                    layer: g.layer === 'actionable' ? 'actionable' : 'knowledge',
+                    path: relPath,
+                    file: fileName
+                });
+            }
+        });
 
-        if (generated.length > 0) {
-            allItems = generated.map(g => ({
-                title: g.title,
-                description: g.description,
-                layer: g.layer,
-                path: g.path, // e.g. "knowledge/01-..."
-                file: g.file || (g.path ? g.path.split('/').pop() : '')
-            }));
-        } else {
-            // Fallback: se meta não tiver generatedFiles mas as pastas tiverem arquivos no disco
-            knowledgeFiles.forEach(kf => {
-                allItems.push({
-                    title: formatTitleFromFilename(kf),
-                    description: 'Documento conceitual em knowledge/',
-                    layer: 'knowledge',
-                    path: `knowledge/${kf}`,
-                    file: kf
-                });
+        const mergedByPath = new Map();
+        knowledgeFiles.forEach(kf => {
+            const relPath = `knowledge/${kf}`;
+            const existing = metaByPath.get(relPath);
+            mergedByPath.set(relPath, existing || {
+                title: formatTitleFromFilename(kf),
+                description: 'Documento conceitual em knowledge/',
+                layer: 'knowledge',
+                path: relPath,
+                file: kf
             });
-            actionableFiles.forEach(af => {
-                allItems.push({
-                    title: formatTitleFromFilename(af),
-                    description: 'Especificação técnica em actionable/',
-                    layer: 'actionable',
-                    path: `actionable/${af}`,
-                    file: af
-                });
+        });
+        actionableFiles.forEach(af => {
+            const relPath = `actionable/${af}`;
+            const existing = metaByPath.get(relPath);
+            mergedByPath.set(relPath, existing || {
+                title: formatTitleFromFilename(af),
+                description: 'Especificação técnica em actionable/',
+                layer: 'actionable',
+                path: relPath,
+                file: af
             });
+        });
+
+        // Fallback para modo offline/demo caso o objeto não traga arrays de disco
+        if (mergedByPath.size === 0 && !hasDiskListing) {
+            metaByPath.forEach((v, k) => mergedByPath.set(k, v));
         }
+
+        const allItems = Array.from(mergedByPath.values()).sort((a, b) =>
+            (a.file || '').localeCompare(b.file || '', undefined, { numeric: true })
+        );
 
         if (subEl) {
             subEl.innerHTML = `<strong>${allItems.length} documentos catalogados</strong> no disco em <code>knowledge/</code> e <code>actionable/</code>. Clique no nome do arquivo para ler e editar.`;
@@ -10264,11 +10316,14 @@ async function startLiveResearchFromModal(slug, topic) {
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
 
-    // Obtém o objeto da pesquisa
-    const research = (currentResearchesList || []).find(r => r.slug === slug) || { slug, topic };
+    // Sincroniza o estado real do disco antes de montar a tela ao vivo (evita lista vazia em Recalcular/Retomar)
+    const freshResearch = await fetchFreshResearch(proj, slug);
+    const research = freshResearch || (currentResearchesList || []).find(r => r.slug === slug) || { slug, topic };
     const meta = research.meta || {};
     const effectiveTopic = topic || research.topic || meta.topic || slug;
     const subtopics = meta.subtopics || [];
+    const existingKnowledge = research.knowledgeFiles || [];
+    const existingActionable = research.actionableFiles || [];
 
     const titleEl = document.getElementById('decModalTitle');
     const subEl = document.getElementById('decModalSub');
@@ -10277,16 +10332,39 @@ async function startLiveResearchFromModal(slug, topic) {
     if (titleEl) titleEl.textContent = `Síntese em Tempo Real: ${effectiveTopic}`;
     if (subEl) subEl.innerHTML = `O motor neural está sintetizando e catalogando os documentos no disco. Acompanhe o progresso de cada tópico ao vivo.`;
 
-    // Renderiza a interface de execução ao vivo com o painel de progresso e os cards
+    // Helper para identificar se o subtópico já possui arquivo físico no disco
+    const findExistingDiskFile = (st, idx) => {
+        const prefix = `${String(idx).padStart(2, '0')}-`;
+        const isAct = st.layer === 'actionable' ||
+            (st.title || '').toLowerCase().includes('implement') ||
+            (st.title || '').toLowerCase().includes('código') ||
+            (st.title || '').toLowerCase().includes('code') ||
+            (st.title || '').toLowerCase().includes('schema');
+        const primaryList = isAct ? existingActionable : existingKnowledge;
+        const primaryFolder = isAct ? 'actionable' : 'knowledge';
+        const matchPrimary = primaryList.find(f => f.startsWith(prefix));
+        if (matchPrimary) return `${primaryFolder}/${matchPrimary}`;
+        const secondaryList = isAct ? existingKnowledge : existingActionable;
+        const secondaryFolder = isAct ? 'knowledge' : 'actionable';
+        const matchSecondary = secondaryList.find(f => f.startsWith(prefix));
+        if (matchSecondary) return `${secondaryFolder}/${matchSecondary}`;
+        return null;
+    };
+
+    // Renderiza a interface de execução ao vivo com o painel de progresso e os cards (pré-marcando arquivos já no disco)
     let subtopicsHtml = '';
+    let preExistingCount = 0;
     if (subtopics.length > 0) {
         subtopicsHtml = subtopics.map((st, i) => {
             const index = i + 1;
+            const diskRelPath = findExistingDiskFile(st, index);
+            const alreadyExists = !!diskRelPath;
+            if (alreadyExists) preExistingCount++;
             const layerTooltip = st.layer === 'actionable'
                 ? '🛠️ Actionable — Especificação prática e código adaptado à stack'
                 : '📘 Knowledge — Conhecimento teórico e conceitual';
             return `
-                <div id="rl-live-card-${index}" class="rl-subtopic-item live-pending" data-index="${index}">
+                <div id="rl-live-card-${index}" class="rl-subtopic-item ${alreadyExists ? 'live-completed' : 'live-pending'}" data-index="${index}">
                     <div class="rl-subtopic-top">
                         <div style="display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1;">
                             <span class="rl-layer-icon-tip" title="${layerTooltip}">
@@ -10294,12 +10372,12 @@ async function startLiveResearchFromModal(slug, topic) {
                             </span>
                             <div style="min-width:0; flex:1;">
                                 <div id="rl-live-card-title-${index}" class="rl-live-card-title" style="color:#ffffff; font-weight:700; font-size:13.5px;">${escapeHtml(st.title || st.name)}</div>
-                                <div id="rl-live-card-file-${index}" style="font-family:var(--font-mono); font-size:10px; color:var(--text-tertiary); margin-top:2px;">
-                                    ${st.layer === 'actionable' ? 'actionable/' : 'knowledge/'}...
+                                <div id="rl-live-card-file-${index}" style="font-family:var(--font-mono); font-size:10px; color:${alreadyExists ? '#6ee7b7' : 'var(--text-tertiary)'}; margin-top:2px;">
+                                    ${alreadyExists ? escapeHtml(diskRelPath) : `${st.layer === 'actionable' ? 'actionable/' : 'knowledge/'}...`}
                                 </div>
                             </div>
                         </div>
-                        <span id="rl-live-badge-${index}" class="rl-live-badge pending">⏳ Na Fila</span>
+                        <span id="rl-live-badge-${index}" class="rl-live-badge ${alreadyExists ? 'completed' : 'pending'}">${alreadyExists ? '✅ Já no disco' : '⏳ Na Fila'}</span>
                     </div>
                     <div class="rl-subtopic-desc" style="margin-top:6px;">${escapeHtml(st.description || st.goal || '')}</div>
                 </div>
@@ -10315,6 +10393,7 @@ async function startLiveResearchFromModal(slug, topic) {
     }
 
     const activeProvName = window.AI_GATEWAY_CONFIG?.providerName || (window.AI_GATEWAY_CONFIG?.provider ? window.AI_GATEWAY_CONFIG.provider.toUpperCase() : 'IA');
+    const initialPct = subtopics.length > 0 ? Math.round((preExistingCount / subtopics.length) * 100) : 0;
 
     contentEl.innerHTML = `
         <div class="rl-live-progress-container">
@@ -10323,17 +10402,17 @@ async function startLiveResearchFromModal(slug, topic) {
                     <span class="rl-live-dot-pulse"></span>
                     <span>${escapeHtml(activeProvName.toUpperCase())} &middot; Síntese Autônoma em Tempo Real</span>
                 </div>
-                <div id="rlLiveCounter" class="rl-live-counter">0 / ${subtopics.length || '?'} concluídos (0%)</div>
+                <div id="rlLiveCounter" class="rl-live-counter">${preExistingCount} / ${subtopics.length || '?'} concluídos (${initialPct}%)</div>
             </div>
             <div id="rlLiveStatusHeadline" class="rl-live-headline">
                 <span class="rl-live-spinner"></span>
-                <span id="rlLiveStatusText">Inicializando motor de pesquisa com IA...</span>
+                <span id="rlLiveStatusText">${preExistingCount > 0 ? `Retomando pesquisa (${preExistingCount} já no disco)...` : 'Inicializando motor de pesquisa com IA...'}</span>
             </div>
             <div id="rlLiveStatusSub" class="rl-live-sub">
-                Conectando ao modelo neural e preparando a síntese no disco...
+                ${preExistingCount > 0 ? 'Reaproveitando arquivos existentes e sintetizando os pendentes no disco...' : 'Conectando ao modelo neural e preparando a síntese no disco...'}
             </div>
             <div class="rl-live-bar-track">
-                <div id="rlLiveBarFill" class="rl-live-bar-fill" style="width: 0%;"></div>
+                <div id="rlLiveBarFill" class="rl-live-bar-fill" style="width: ${initialPct}%;"></div>
             </div>
             <div id="rlLiveCompletedActions" style="display:none; margin-top:14px;"></div>
         </div>
@@ -10412,6 +10491,11 @@ async function startLiveResearchFromModal(slug, topic) {
             });
         }
         showToast(`${friendly.icon} ${friendly.title}`, 'error', 7000);
+        // Atualiza a aba de pesquisa em segundo plano para destravar o card ("Sintetizando...") e refletir arquivos já salvos
+        try {
+            await fetchFreshResearch(proj, slug);
+            renderProjectResearchTab();
+        } catch (_) { }
     } finally {
         isResearchRunningLive = false;
     }
@@ -14390,6 +14474,7 @@ function renderUsageDashboard(summary, balance) {
     const isEmpty = (t.totalCalls || 0) === 0 && (t.savedTokens || 0) === 0 && (t.recoveryCount || 0) === 0;
 
     const periodOptions = [
+        { v: 'today', l: isEn ? 'Today' : 'Hoje' },
         { v: '7d', l: isEn ? 'Last 7 days' : 'Últimos 7 dias' },
         { v: '30d', l: isEn ? 'Last 30 days' : 'Últimos 30 dias' },
         { v: '90d', l: isEn ? 'Last 90 days' : 'Últimos 90 dias' },

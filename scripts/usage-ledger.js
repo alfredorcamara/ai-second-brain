@@ -279,6 +279,21 @@ function parsePeriodDays(period) {
     return m ? parseInt(m[1], 10) : 30;
 }
 
+function getPeriodWindow(period) {
+    const p = String(period || '30d').toLowerCase().trim();
+    const now = Date.now();
+    if (p === 'today') {
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const cutoffMs = startOfToday.getTime();
+        return { days: 1, cutoffMs, prevCutoffMs: cutoffMs - 86400 * 1000 };
+    }
+    const days = parsePeriodDays(p);
+    const cutoffMs = days ? (now - days * 86400 * 1000) : 0;
+    const prevCutoffMs = days ? (cutoffMs - days * 86400 * 1000) : 0;
+    return { days, cutoffMs, prevCutoffMs };
+}
+
 /**
  * Agrega resumo completo para o Painel de Economia & Consumo de IA
  */
@@ -288,10 +303,7 @@ function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, 
     const pricingCfg = aiPricing.loadPricingConfig(pricingPath);
     const allRecords = readAllRecords(telemetryDir);
 
-    const now = Date.now();
-    const days = parsePeriodDays(period);
-    const cutoffMs = days ? (now - days * 86400 * 1000) : 0;
-    const prevCutoffMs = days ? (cutoffMs - days * 86400 * 1000) : 0;
+    const { days, cutoffMs, prevCutoffMs } = getPeriodWindow(period);
 
     // Lista de projetos e provedores disponíveis para filtros
     const projectsSet = new Set();
@@ -313,16 +325,21 @@ function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, 
     let todayCostUsd = 0;
     let monthCostUsd = 0;
 
-    const todayPrefix = new Date().toISOString().slice(0, 10);
-    const monthPrefix = new Date().toISOString().slice(0, 7);
+    const startOfTodayLocal = new Date();
+    startOfTodayLocal.setHours(0, 0, 0, 0);
+    const startOfTodayMs = startOfTodayLocal.getTime();
+    const nowLocal = new Date();
+    const monthPrefix = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}`;
 
     for (const r of allRecords) {
         const tsMs = Date.parse(r.ts || '') || 0;
-        const dayStr = (r.ts || '').slice(0, 10);
-        const monthStr = (r.ts || '').slice(0, 7);
+        const rDate = tsMs ? new Date(tsMs) : null;
+        const monthStr = rDate
+            ? `${rDate.getFullYear()}-${String(rDate.getMonth() + 1).padStart(2, '0')}`
+            : (r.ts || '').slice(0, 7);
 
         if (r.kind === 'call' && r.status === 'ok') {
-            if (dayStr === todayPrefix) {
+            if (tsMs >= startOfTodayMs) {
                 todayTokens += Number(r.totalTokens) || 0;
                 todayCostUsd += Number(r.costUsd) || 0;
             }
@@ -548,8 +565,7 @@ function exportCsv({ period = '30d', project = 'all', provider = 'all' } = {}, o
 
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const allRecords = readAllRecords(options.telemetryDir || DEFAULT_TELEMETRY_DIR);
-    const days = parsePeriodDays(period);
-    const cutoffMs = days ? (Date.now() - days * 86400 * 1000) : 0;
+    const { days, cutoffMs } = getPeriodWindow(period);
 
     const rows = [header];
     for (const r of allRecords) {

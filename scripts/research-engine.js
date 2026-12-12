@@ -127,6 +127,27 @@ async function runResearchLab(projectName, slug, onProgress = () => {}, options 
         const pendingReuses = [];
         let reusesFlushed = false;
 
+        // Mantém _meta.json sempre sincronizado com os arquivos reais no disco (evita dessincronia em falhas parciais)
+        const persistIncrementalMeta = () => {
+            try {
+                const byPath = new Map();
+                for (const prev of (meta.generatedFiles || [])) {
+                    if (prev && prev.path && fs.existsSync(path.join(researchDir, prev.path))) {
+                        byPath.set(prev.path, prev);
+                    }
+                }
+                for (const curr of generatedFiles) {
+                    if (curr && curr.path) {
+                        byPath.set(curr.path, curr);
+                    }
+                }
+                meta.generatedFiles = Array.from(byPath.values());
+                meta.generatedFilesCount = meta.generatedFiles.length;
+                meta.lastUpdated = new Date().toISOString();
+                fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
+            } catch (_) { }
+        };
+
         const flushPendingReuses = ({ withDedupe = false } = {}) => {
             if (reusesFlushed || pendingReuses.length === 0) return;
             reusesFlushed = true;
@@ -188,6 +209,7 @@ async function runResearchLab(projectName, slug, onProgress = () => {}, options 
                     savedTokens,
                     reused: true
                 });
+                persistIncrementalMeta();
                 onProgress({
                     step: 'file-generated',
                     current: index,
@@ -266,6 +288,7 @@ ${footerBlock}
                 file: fileSlug,
                 tokens: synthResult.usage?.total_tokens || 0
             });
+            persistIncrementalMeta();
 
             onProgress({
                 step: 'file-generated',

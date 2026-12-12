@@ -133,7 +133,25 @@ try {
     assert.strictEqual(cleared.removedFiles, 1);
     assert.strictEqual(usageLedger.getSummary({ period: '30d' }, dedupeOpts).totals.savedTokens, 0);
 
-    console.log('✅ All usage-ledger, ai-pricing, efficiency, budget alert, dedupe, clearLedger, and CSV export tests passed!');
+    // 5. Filtro period='today' deve retornar apenas registros de hoje (meia-noite local em diante)
+    const todayOpts = { telemetryDir: path.join(tmpRoot, 'today-filter'), pricingPath };
+    fs.mkdirSync(todayOpts.telemetryDir, { recursive: true });
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(22, 30, 0, 0);
+    const nowIso = new Date().toISOString();
+    const ym = nowIso.slice(0, 7);
+    const sampleRows = [
+        JSON.stringify({ ts: yesterday.toISOString(), kind: 'call', provider: 'groq', model: 'openai/gpt-oss-120b', stage: 'synthesize', project: 'CRM', inputTokens: 500, outputTokens: 500, totalTokens: 1000, costUsd: 0.01, status: 'ok' }),
+        JSON.stringify({ ts: nowIso, kind: 'call', provider: 'groq', model: 'openai/gpt-oss-120b', stage: 'synthesize', project: 'CRM', inputTokens: 200, outputTokens: 300, totalTokens: 500, costUsd: 0.005, status: 'ok' })
+    ].join('\n') + '\n';
+    fs.writeFileSync(path.join(todayOpts.telemetryDir, `usage-${ym}.jsonl`), sampleRows, 'utf-8');
+    const todaySum = usageLedger.getSummary({ period: 'today' }, todayOpts);
+    assert.strictEqual(todaySum.totals.consumedTokens, 500, 'period=today must include only today local records');
+    const weekSum = usageLedger.getSummary({ period: '7d' }, todayOpts);
+    assert.strictEqual(weekSum.totals.consumedTokens, 1500, 'period=7d must include yesterday + today');
+
+    console.log('✅ All usage-ledger, ai-pricing, efficiency, budget alert, dedupe, clearLedger, period=today, and CSV export tests passed!');
 } finally {
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (_) {}
 }

@@ -18,13 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Optional persistent disk cache in `.brain-telemetry/cache/` (toggleable in UI with a *Clear Cache* button) to retain token savings across server restarts.
   - Configurable monthly budget alert (visual warning at 80% of the USD cap) and quota health compatible with **any standard API Key** (`x-ratelimit-*` / `anthropic-ratelimit-*` headers + optional OpenRouter key balance).
 - **New `💚 AI Economy` Cockpit Tab & UX/UI Refinements (`docs/brain-ui/`)**:
-  - Top 4 KPIs (Consumed, Estimated Cost, Saved, Brain Efficiency SVG donut), adaptive SVG chart, strategy breakdown, Quota Health card, provider/model breakdown table, local-timezone Recent Activity feed, contextual `?` help modals, `USD ⇄ BRL` toggle, CSV export, and live SSE updates (`usage-updated`).
+  - Top 4 KPIs (Consumed, Estimated Cost, Saved, Brain Efficiency SVG donut), adaptive SVG chart, strategy breakdown, Quota Health card, provider/model breakdown table, local-timezone Recent Activity feed, period filters (**`Today`** in local timezone, 7d, 30d default, 90d, All time), contextual `?` help modals, `USD ⇄ BRL` toggle, CSV export, and live SSE updates (`usage-updated`).
   - **Compact Responsive Topbar Redesign**: removed redundant topbar version pill (kept in sidebar footer), converted *Live (Disk)* and *Connect Folder* into `32×32px` icon buttons matching the 3D Graph style with bilingual tooltips, preserved `🌐 PT | EN`, and added responsive laptop breakpoints (`1360px`, `1200px`, `1060px`).
   - **Clean Project Cards + `⊞ Cards ⇄ ☰ List` Toggle**: decluttered project cards (folder path moved to tooltip, thin governance progress bar + 4 inline clickable mini-chips, unified footer with `Open →`) plus a tabular **Compact List** mode (aligned columns for Project, `fit-content` Stack badge, integrated Status pill, Governance, Metrics, and Actions) persisted in `localStorage`.
   - Interactive showcase synced to the public Demo (`demo-mode.js` and `demo/index.html`).
 - **Fixes & Tests**:
+  - **Research Lab State Synchronization & Partial-Failure Resumability (`scripts/research-engine.js`, `server.js`, `docs/brain-ui/app.js`)**: incremental `_meta.json` persistence after every saved/reused file, vault re-scan + SSE broadcast on partial failures, disk + `_meta.json` reconciliation with fresh fetches when opening *Subtopics & Files* or resuming (pre-marking `✅ Already on disk`), plus `⚠️ Partial (X/Y)` badge and `▶️ Resume Research` card action.
   - Fixed `aiGateway.callChatCompletion` ➔ `aiGateway.chatCompletion` in `scripts/locale-docs-manager.js`.
-  - Added unit test suite `scripts/test-usage-ledger.js`.
+  - Added unit test suite `scripts/test-usage-ledger.js` (including local-timezone `period='today'` filtering).
 
 ---
 

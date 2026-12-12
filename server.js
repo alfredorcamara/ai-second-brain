@@ -2675,6 +2675,17 @@ External repository linked to AI Second Brain.
             res.end(JSON.stringify(result));
         } catch (err) {
             console.error('❌ [Research Lab] Erro na execução da pesquisa:', err.rawError || err.message);
+            // Mesmo em falha parcial, reescaneia o vault e notifica clientes para refletir arquivos já salvos no disco
+            try {
+                const parts = pathname.split('/');
+                const projectName = decodeURIComponent(parts[3] || '');
+                const researchSlug = decodeURIComponent(parts[5] || '');
+                delete require.cache[require.resolve('./scripts/scan-vault')];
+                const { scanVault } = require('./scripts/scan-vault');
+                const vault = scanVault(ROOT_DIR);
+                updateSnapshotIfConfigured(vault);
+                broadcastEvent('vault-updated', { project: projectName, type: 'research-failed', slug: researchSlug, time: Date.now() });
+            } catch (_) { }
             const cfg = getAiGateway().getConfig();
             const formatted = formatAiErrorResponse(err, {
                 lang: reqLang,
