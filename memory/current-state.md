@@ -1,12 +1,12 @@
 # Estado Atual do AI Second Brain
 
-> Última atualização: 2026-12-12
+> Última atualização: 2026-12-13
 
-## Status do Framework: 🟢 Operacional (v1.6.0)
+## Status do Framework: 🟢 Operacional (v1.6.1)
 - **Cockpit Visual**: Dashboard executivo com **Cards Clean + Lista Compacta (`⊞ Cards ⇄ ☰ Lista`)**, visualizador Markdown, Grafo Neural 3D (Three.js), **Painel de Economia & Consumo de IA** (FinOps local BYOK com selos Medido vs. Estimado, filtro `Hoje` em horário local, gráfico adaptativo SVG, modais educativos `?`, USD⇄BRL, CSV e cache persistente), **Topbar compacta e responsiva** para notebooks, gestão completa de pontes de IA e blindagem de modais interativos.
 - **Motor Multilíngue (Bilingual Engine)**: Alternância dinâmica instantânea entre Português e Inglês com cofre protegido em `.locales/`.
-- **Universal AI Gateway (BYOK)**: Suporte agnóstico a Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter e Ollama Local, com triagem determinística de erros via Motor JEV (`AiErrorDecisionProvider` em `scripts/ai-error-decision-provider.js`).
-- **Autonomous Research Lab**: Decomposição em 2 camadas (`knowledge/` e `actionable/`), persistência incremental em `_meta.json` com reconciliação disco/UI e retomada transparente em falhas parciais (`⚠️ Parcial`), resiliência para modelos menores (`parseJsonLoose` + auto-reparo + validação mínima), diagnóstico amigável de falhas (créditos/cota/contexto/modelo) e geração 100% bilíngue (PT ⇄ EN).
+- **Universal AI Gateway (BYOK)**: Suporte agnóstico a Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter e Ollama Local, com triagem determinística de erros via Motor JEV (`AiErrorDecisionProvider` em `scripts/ai-error-decision-provider.js`) e **política de auto-retomada (`autoRetry`)** para falhas recuperáveis (TPM/OTPM, Rate Limit 429, 5xx, Timeout e rede).
+- **Autonomous Research Lab**: Decomposição em 2 camadas (`knowledge/` e `actionable/`), persistência incremental em `_meta.json` com reconciliação disco/UI e retomada transparente em falhas parciais (`⚠️ Parcial`), **contador regressivo inteligente com Relógio Orbital SVG e auto-retomada segura (`AiAutoRetryManager`, ADR-G014)** com opção de pausar/tentar agora e limite anti-loop baseado em progresso (3x consecutivas sem avanço, zerando a cada novo progresso real), resiliência para modelos menores (`parseJsonLoose` + auto-reparo + validação mínima), diagnóstico amigável de falhas (créditos/cota/contexto/modelo) e geração 100% bilíngue (PT ⇄ EN).
 - **Quickstart Dual-Mode**: Criação expressa (50ms) e sabatina técnica guiada com motor JEV (RulesDecisionProvider).
 - **Session Capture**: Registro inteligente de sessões via telemetria Git com aprovação humana obrigatória.
 - **Pergunte ao Cérebro (Ask the Brain)**: Busca semântica global (`Ctrl+K`) com citação direta de fontes e Zero Fabricação.

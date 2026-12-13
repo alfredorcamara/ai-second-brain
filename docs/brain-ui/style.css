@@ -18063,3 +18063,288 @@ body::-webkit-scrollbar-thumb:hover {
         display: none;
     }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AI AUTO-RETRY COUNTDOWN HUD (Orbital SVG Clock + Live Progress Retry Button)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.rl-auto-retry-hud {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.78), rgba(30, 20, 42, 0.72));
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 20px rgba(0, 0, 0, 0.28);
+    transition: border-color 0.35s ease, box-shadow 0.35s ease, background 0.35s ease;
+}
+
+.rl-auto-retry-hud.is-imminent {
+    border-color: rgba(56, 189, 248, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 22px rgba(56, 189, 248, 0.22), 0 0 12px rgba(168, 85, 247, 0.2);
+    background: linear-gradient(135deg, rgba(22, 18, 46, 0.88), rgba(14, 28, 48, 0.85));
+}
+
+.rl-auto-retry-hud.is-firing {
+    border-color: rgba(16, 185, 129, 0.7);
+    box-shadow: 0 0 26px rgba(16, 185, 129, 0.32);
+    background: linear-gradient(135deg, rgba(6, 40, 34, 0.9), rgba(12, 34, 48, 0.88));
+}
+
+.rl-auto-retry-hud.is-paused {
+    border-color: rgba(148, 163, 184, 0.28);
+    opacity: 0.88;
+}
+
+.rl-clock-wrap {
+    position: relative;
+    width: 54px;
+    height: 54px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.rl-clock-svg {
+    display: block;
+    overflow: visible;
+    filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.25));
+    transition: filter 0.35s ease;
+}
+
+.rl-auto-retry-hud.is-imminent .rl-clock-svg {
+    filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
+}
+
+.rl-auto-retry-hud.is-firing .rl-clock-svg {
+    filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.7));
+}
+
+.rl-clock-ticks {
+    stroke: rgba(148, 163, 184, 0.26);
+}
+
+.rl-clock-track {
+    stroke: rgba(255, 255, 255, 0.08);
+}
+
+.rl-clock-arc {
+    transition: stroke-dashoffset 0.16s linear;
+}
+
+.rl-clock-orbit-group {
+    transition: transform 0.16s linear;
+}
+
+.rl-clock-orbit-dot {
+    fill: #fde68a;
+    filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.95));
+    transition: fill 0.3s ease, filter 0.3s ease;
+}
+
+.rl-auto-retry-hud.is-imminent .rl-clock-orbit-dot {
+    fill: #7dd3fc;
+    filter: drop-shadow(0 0 7px rgba(56, 189, 248, 1));
+}
+
+.rl-auto-retry-hud.is-firing .rl-clock-orbit-dot {
+    fill: #6ee7b7;
+    filter: drop-shadow(0 0 8px rgba(16, 185, 129, 1));
+}
+
+.rl-auto-retry-hud.is-paused .rl-clock-orbit-dot {
+    fill: #94a3b8;
+    filter: none;
+}
+
+.rl-clock-value {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono, monospace);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: #fde68a;
+    text-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+    pointer-events: none;
+}
+
+.rl-auto-retry-hud.is-imminent .rl-clock-value {
+    color: #7dd3fc;
+    text-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+}
+
+.rl-auto-retry-hud.is-firing .rl-clock-value {
+    color: #6ee7b7;
+    font-size: 12px;
+    text-shadow: 0 0 12px rgba(16, 185, 129, 0.75);
+}
+
+.rl-auto-retry-hud.is-paused .rl-clock-value {
+    color: #cbd5e1;
+    text-shadow: none;
+}
+
+.rl-clock-value.tick-pop {
+    animation: rlClockTickPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes rlClockTickPop {
+    0% {
+        transform: scale(1.16);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.rl-auto-retry-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rl-auto-retry-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.rl-auto-retry-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    letter-spacing: 0.01em;
+}
+
+.rl-auto-retry-hud.is-imminent .rl-auto-retry-title {
+    color: #bae6fd;
+}
+
+.rl-auto-retry-hud.is-firing .rl-auto-retry-title {
+    color: #a7f3d0;
+}
+
+.rl-auto-retry-sub {
+    font-size: 11px;
+    color: #94a3b8;
+    line-height: 1.35;
+}
+
+.rl-auto-retry-bar {
+    height: 4px;
+    width: 100%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    margin-top: 3px;
+}
+
+.rl-auto-retry-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #f59e0b, #fb7185);
+    transition: width 0.16s linear, background 0.35s ease;
+}
+
+.rl-auto-retry-hud.is-imminent .rl-auto-retry-bar-fill {
+    background: linear-gradient(90deg, #a855f7, #38bdf8);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+}
+
+.rl-auto-retry-hud.is-firing .rl-auto-retry-bar-fill {
+    background: linear-gradient(90deg, #38bdf8, #10b981);
+}
+
+.rl-auto-retry-hud.is-paused .rl-auto-retry-bar-fill {
+    background: #64748b;
+}
+
+.rl-auto-retry-toggle {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: #e2e8f0;
+    border-radius: 7px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.rl-auto-retry-toggle:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(148, 163, 184, 0.48);
+    color: #ffffff;
+}
+
+.rl-auto-retry-limit-note {
+    margin-top: 10px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px dashed rgba(245, 158, 11, 0.35);
+    font-size: 11.5px;
+    color: #fde68a;
+    line-height: 1.4;
+}
+
+.btn-rl-action.rl-btn-retry-live {
+    position: relative;
+    overflow: hidden;
+    border-color: rgba(245, 158, 11, 0.42);
+}
+
+.btn-rl-action.rl-btn-retry-live:hover {
+    border-color: rgba(56, 189, 248, 0.65);
+}
+
+.rl-btn-retry-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: linear-gradient(90deg, rgba(168, 85, 247, 0.26), rgba(56, 189, 248, 0.28));
+    pointer-events: none;
+    transition: width 0.16s linear;
+    z-index: 0;
+}
+
+.rl-btn-retry-label {
+    position: relative;
+    z-index: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+    .rl-auto-retry-hud {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .rl-clock-wrap {
+        align-self: center;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rl-clock-value.tick-pop {
+        animation: none;
+    }
+    .rl-clock-arc,
+    .rl-clock-orbit-group,
+    .rl-auto-retry-bar-fill,
+    .rl-btn-retry-fill,
+    .rl-auto-retry-hud {
+        transition: none;
+    }
+}

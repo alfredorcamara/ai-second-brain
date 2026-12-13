@@ -56,6 +56,48 @@ function stripUrls(text) {
     return String(text || '').replace(/https?:\/\/\S+/gi, '');
 }
 
+const AUTO_RETRY_MAX_PROVIDER_WAIT_SECONDS = 120;
+const AUTO_RETRY_DEFAULT_MAX_ATTEMPTS = 3;
+
+function resolveAutoRetry({ eligible = false, defaultSeconds = 0, retryAfter = 0, reason = 'manual_action_required', maxAttempts = AUTO_RETRY_DEFAULT_MAX_ATTEMPTS } = {}) {
+    if (!eligible) {
+        return {
+            enabled: false,
+            seconds: 0,
+            maxAttempts: 0,
+            source: 'none',
+            reason
+        };
+    }
+    const providerWait = Math.ceil(Number(retryAfter) || 0);
+    if (providerWait > AUTO_RETRY_MAX_PROVIDER_WAIT_SECONDS) {
+        return {
+            enabled: false,
+            seconds: 0,
+            maxAttempts: 0,
+            source: 'provider_header',
+            reason: 'retry_after_too_long'
+        };
+    }
+    if (providerWait > 0) {
+        return {
+            enabled: true,
+            seconds: Math.max(5, providerWait),
+            maxAttempts,
+            source: 'provider_header',
+            reason
+        };
+    }
+    const fallbackSeconds = Math.max(5, Math.ceil(Number(defaultSeconds) || 0));
+    return {
+        enabled: fallbackSeconds > 0,
+        seconds: fallbackSeconds,
+        maxAttempts,
+        source: 'jev_policy',
+        reason
+    };
+}
+
 /**
  * AiErrorDecisionProvider: Motor JEV dedicado à triagem de erros de inferência de IA.
  * Fluxo: ESTADO TIPADO -> IDENTIFICAR -> DECIDIR -> VALIDAR
@@ -106,7 +148,8 @@ class AiErrorDecisionProvider extends IDecisionProvider {
             hint,
             targetActions = ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
             httpStatus = statusCode || 500,
-            flags = {}
+            flags = {},
+            autoRetry = null
         }) => ({
             decision,
             errorCode,
@@ -125,6 +168,7 @@ class AiErrorDecisionProvider extends IDecisionProvider {
             providerName,
             model: model || null,
             retryAfter: retryAfter || null,
+            autoRetry: autoRetry || resolveAutoRetry({ eligible: false }),
             rawError: rawMessage || null,
             isRateLimit: !!flags.isRateLimit,
             quotaExceeded: !!flags.quotaExceeded,
@@ -253,6 +297,12 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                 httpStatus: statusCode === 413 ? 413 : 400,
                 targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
                 flags: { isContextLimit: true, isRateLimit: statusCode === 413 || isOutputOrTpmLimit },
+                autoRetry: resolveAutoRetry({
+                    eligible: isOutputOrTpmLimit,
+                    defaultSeconds: 45,
+                    retryAfter,
+                    reason: isOutputOrTpmLimit ? 'tpm_window_reset' : 'payload_too_large'
+                }),
                 title: isEn
                     ? (isOutputOrTpmLimit
                         ? `Token-per-minute limit reached on ${modelLabel}`
@@ -342,6 +392,12 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                 httpStatus: 429,
                 targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
                 flags: { isRateLimit: true, quotaExceeded: true },
+                autoRetry: resolveAutoRetry({
+                    eligible: true,
+                    defaultSeconds: 30,
+                    retryAfter,
+                    reason: 'rate_limit_window'
+                }),
                 title: isEn
                     ? `Temporary rate limit on ${providerName}`
                     : `Limite temporário de requisições em ${providerName}`,
@@ -446,6 +502,12 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                 icon: '🌩️',
                 httpStatus: statusCode >= 500 ? statusCode : 503,
                 targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
+                autoRetry: resolveAutoRetry({
+                    eligible: true,
+                    defaultSeconds: 20,
+                    retryAfter,
+                    reason: 'provider_transient_5xx'
+                }),
                 title: isEn
                     ? `${providerName} is temporarily overloaded`
                     : `${providerName} está temporariamente instável`,
@@ -499,6 +561,12 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                     httpStatus: 408,
                     targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
                     flags: { isTimeout: true, isNetworkError: true },
+                    autoRetry: resolveAutoRetry({
+                        eligible: true,
+                        defaultSeconds: 10,
+                        retryAfter,
+                        reason: 'request_timeout'
+                    }),
                     title: isEn
                         ? `Request timed out (${providerName})`
                         : `Tempo limite excedido (${providerName})`,
@@ -521,6 +589,12 @@ class AiErrorDecisionProvider extends IDecisionProvider {
                 httpStatus: 503,
                 targetActions: ['RETRY_RESEARCH', 'OPEN_AI_SETTINGS'],
                 flags: { isNetworkError: true },
+                autoRetry: resolveAutoRetry({
+                    eligible: true,
+                    defaultSeconds: 15,
+                    retryAfter,
+                    reason: 'transient_network'
+                }),
                 title: isEn
                     ? `Connection error with ${providerName}`
                     : `Erro de conexão com ${providerName}`,
@@ -583,6 +657,7 @@ function createClassifiedAiError(state = {}, lang) {
     err.providerName = decision.providerName;
     err.model = decision.model;
     err.retryAfter = decision.retryAfter;
+    err.autoRetry = decision.autoRetry;
     err.rawError = decision.rawError;
     err.isRateLimit = decision.isRateLimit;
     err.quotaExceeded = decision.quotaExceeded;
@@ -641,6 +716,7 @@ function formatAiErrorResponse(err, fallbackContext = {}) {
             isContextLimit: decision.isContextLimit,
             isTimeout: decision.isTimeout,
             retryAfter: decision.retryAfter,
+            autoRetry: decision.autoRetry,
             provider: decision.provider,
             providerName: decision.providerName,
             model: decision.model,

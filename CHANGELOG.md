@@ -7,6 +7,22 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.6.1] — 2026-12-13
+
+### ⏱️ Auto-Retomada Inteligente com Relógio Orbital SVG & Budget por Progresso (ADR-G014)
+- **Política Determinística `autoRetry` no Motor JEV (`scripts/ai-error-decision-provider.js`)**:
+  - Classificação em 0ms / zero tokens com contrato estruturado `autoRetry` (`enabled`, `seconds`, `maxAttempts`, `source`, `reason`), priorizando o cabeçalho real `Retry-After` do provedor (teto seguro de `120s`) e aplicando janelas calibradas por categoria: **TPM/OTPM (`45s`)**, **Rate Limit 429 (`30s`)**, **Provedor 5xx/529 (`20s`)**, **Rede (`15s`)** e **Timeout 408 (`10s`)**.
+  - Erros que exigem ação humana (`NO_API_KEY`, `AUTH_ERROR`, `INSUFFICIENT_CREDITS`, `QUOTA_EXHAUSTED` diária, `MODEL_NOT_FOUND`, `WEAK_MODEL_OUTPUT`, 413 puro e `OLLAMA_OFFLINE`) mantêm `autoRetry.enabled = false`.
+- **Relógio Orbital HUD & Gerenciador `AiAutoRetryManager` (`docs/brain-ui/app.js` e `style.css`)**:
+  - Cronômetro circular SVG puro (zero dependências) com arco regressivo luminoso, ponto orbital animado, transição cromática nos últimos 5s, `tabular-nums`, suporte a `prefers-reduced-motion` e botão **`🔄 Tentar Agora (Xs)`** com barra viva sempre clicável.
+  - **Budget de retentativas baseado em progresso real (`recordProgress`)**: teto anti-loop de 3 falhas consecutivas **sem avanço** — qualquer novo arquivo efetivamente gravado (`!info.reused`) ou etapa concluída zera o contador para `0/3`, permitindo que pesquisas longas em planos gratuitos concluam de ponta a ponta.
+  - **Controle total e blindagem de ciclo de vida**: `Pausar/Retomar`, registro interno de ações (`registeredActions`, imune a aspas nos tópicos), pausa automática ao abrir Configurações de IA ou `#aiErrorModal`, tolerância de montagem assíncrona (`400ms`), autolimpeza ao fechar modais e **limpeza automática do alerta vermelho do topo (`clearAiInferenceError()`)** após recuperação bem-sucedida.
+- **Documentação, Memória & Testes**:
+  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
+  - Suíte unitária `scripts/test-ai-error-jev.js` expandida cobrindo todas as regras de `autoRetry` (15/15 aprovados).
+
+---
+
 ## [1.6.0] — 2026-12-10
 
 ### 💚 Painel de Consumo & Economia de IA (FinOps Local · Zero Admin Key)

@@ -124,5 +124,16 @@
 - **Motivo**: Permitir que desenvolvedores de qualquer país utilizem o framework na língua desejada sem poluir o repositório e sem correr risco de perda de regras personalizadas.
 - **Detalhes**: Ver `docs/internals/ADR_ARQUITETURA_DOCUMENTOS_MULTILINGUA.md`.
 
+## ADR-G014: Contador Regressivo Inteligente com Auto-Retomada (HUD Orbital) para Erros Recuperáveis de IA
+- **Status**: Aceita
+- **Data**: 2026-12-12
+- **Descrição**: Evolução do motor JEV de triagem de erros (`AiErrorDecisionProvider`) e dos cards de diagnóstico do Cockpit (`renderFriendlyAiErrorCard`) para incluir um contador regressivo visual com auto-retomada segura exclusivamente em falhas transitórias onde a ação esperada é aguardar e tentar novamente:
+  1. **Política Determinística por Tipo de Problema (`scripts/ai-error-decision-provider.js`)**: O motor JEV emite o contrato `autoRetry` (`enabled`, `seconds`, `maxAttempts`, `source`, `reason`), priorizando o `retryAfter` real do provedor (teto seguro de 120s) e aplicando tempos calibrados por categoria: Limite TPM/OTPM (`45s`), Rate Limit temporário 429 (`30s`), Provedor sobrecarregado 5xx/529 (`20s`), Falha de rede transitória (`15s`) e Timeout 408 (`10s`). Erros que exigem ação humana obrigatória (`NO_API_KEY`, `AUTH_ERROR`, `INSUFFICIENT_CREDITS`, `QUOTA_EXHAUSTED` diária, `MODEL_NOT_FOUND`, `WEAK_MODEL_OUTPUT`, `CONTEXT_OR_PAYLOAD_TOO_LARGE` puro, `OLLAMA_OFFLINE`) mantêm `autoRetry.enabled = false`.
+  2. **UX/UI com Relógio Orbital SVG (`docs/brain-ui/app.js` & `style.css`)**: Mostrador circular SVG puro (zero dependências externas) com marcações de precisão, arco luminoso regressivo com ponto orbital, transição cromática nos últimos 5s (âmbar/coral ➔ roxo/ciano neon ➔ esmeralda ao disparar), números estáveis (`tabular-nums`), barra linear sincronizada e botão `Tentar Agora (Xs)` com preenchimento vivo.
+  3. **Controle Total do Usuário, Budget por Progresso e Blindagem de Ciclo de Vida (`AiAutoRetryManager`)**: O usuário pode deixar zerar para retomada automática, clicar em **Tentar Agora** a qualquer instante (cancelando o timer e resetando o contador) ou **Pausar/Retomar**. O gerenciador pausa automaticamente ao abrir Configurações de IA (`openAiSettingsModal`), cancela imediatamente se o modal/card sair do DOM ou ficar oculto (`offsetParent === null`), e aplica proteção anti-loop baseada em **falhas consecutivas sem progresso** (máximo de 3 tentativas seguidas sem avanço): sempre que há progresso real (`recordProgress()`, ex.: novo arquivo gerado no disco com `!info.reused`, decomposição concluída ou etapa finalizada com sucesso), o contador zera automaticamente (`0/3`), permitindo que pipelines longos concluam de ponta a ponta sem interrupções artificiais.
+- **Motivo**: Elimina o atrito de esperar e clicar manualmente em limites temporários (ex.: TPM da Groq durante a Síntese em Tempo Real), preservando arquivos já salvos, previsibilidade visual e segurança total contra loops ou execuções fantasmas.
+- **Detalhes**: Ver `scripts/ai-error-decision-provider.js`, `scripts/test-ai-error-jev.js`, `docs/brain-ui/app.js` e `docs/brain-ui/style.css`.
+
+
 
 

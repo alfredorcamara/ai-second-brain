@@ -228,4 +228,58 @@ const groqOtpmRaw = 'Request too large for model `qwen/qwen3.8-27b` on output to
 assert.strictEqual(aiGateway.extractOutputTokenLimit(groqOtpmRaw), 1000, 'Should extract OTPM limit 1000');
 assert.strictEqual(aiGateway.extractOutputTokenLimit('Invalid API key'), null, 'Should return null for non-OTPM errors');
 
-console.log(`✅ All ${cases.length} bilingual JEV AI error tests + response formatting + loose JSON + bilingual SYSTEM_PROMPTS + OTPM auto-adjust passed!`);
+// 7. Política determinística de autoRetry (ADR-G014)
+const otpmDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 413, rawMessage: groqOtpmRaw, provider: 'groq', providerName: 'Groq Cloud', model: 'gpt-oss-120b' },
+    lang: 'pt'
+});
+assert.strictEqual(otpmDec.autoRetry.enabled, true, 'OTPM/TPM must enable autoRetry');
+assert.strictEqual(otpmDec.autoRetry.seconds, 45, 'OTPM/TPM default wait must be 45s');
+assert.strictEqual(otpmDec.autoRetry.maxAttempts, 3, 'maxAttempts must be 3');
+
+const pure413Dec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 413, rawMessage: 'Payload too large for this endpoint', provider: 'openai', providerName: 'OpenAI', model: 'gpt-4o-mini' },
+    lang: 'pt'
+});
+assert.strictEqual(pure413Dec.autoRetry.enabled, false, 'Pure 413 payload too large must NOT enable autoRetry');
+
+const rateLimitHeaderDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 429, rawMessage: 'Too many requests (RPM)', retryAfter: 18, provider: 'groq', providerName: 'Groq Cloud', model: 'llama-3.1-8b-instant' },
+    lang: 'pt'
+});
+assert.strictEqual(rateLimitHeaderDec.autoRetry.enabled, true);
+assert.strictEqual(rateLimitHeaderDec.autoRetry.seconds, 18, 'Provider retryAfter must take priority');
+assert.strictEqual(rateLimitHeaderDec.autoRetry.source, 'provider_header');
+
+const rateLimitFallbackDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 429, rawMessage: 'Too many requests (RPM)', provider: 'groq', providerName: 'Groq Cloud', model: 'llama-3.1-8b-instant' },
+    lang: 'pt'
+});
+assert.strictEqual(rateLimitFallbackDec.autoRetry.enabled, true);
+assert.strictEqual(rateLimitFallbackDec.autoRetry.seconds, 30, '429 fallback must be 30s');
+
+const provider5xxDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 503, rawMessage: 'Service temporarily unavailable', provider: 'groq', providerName: 'Groq Cloud', model: 'llama-3.3-70b' },
+    lang: 'pt'
+});
+assert.strictEqual(provider5xxDec.autoRetry.enabled, true);
+assert.strictEqual(provider5xxDec.autoRetry.seconds, 20);
+
+const timeoutDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 408, rawMessage: 'Request timed out', provider: 'groq', providerName: 'Groq Cloud', model: 'llama-3.3-70b' },
+    lang: 'pt'
+});
+assert.strictEqual(timeoutDec.autoRetry.enabled, true);
+assert.strictEqual(timeoutDec.autoRetry.seconds, 10);
+
+const authDec = defaultAiErrorDecisionProvider.decideSync({
+    state: { statusCode: 401, rawMessage: 'Invalid API key', provider: 'openai', providerName: 'OpenAI', model: 'gpt-4o' },
+    lang: 'pt'
+});
+assert.strictEqual(authDec.autoRetry.enabled, false, 'Auth error must NOT enable autoRetry');
+
+const formattedOtpm = formatAiErrorResponse(createClassifiedAiError({ statusCode: 413, rawMessage: groqOtpmRaw, provider: 'groq', providerName: 'Groq Cloud', model: 'gpt-oss-120b' }, 'pt'));
+assert.strictEqual(formattedOtpm.body.autoRetry.enabled, true);
+assert.strictEqual(formattedOtpm.body.autoRetry.seconds, 45);
+
+console.log(`✅ All ${cases.length} bilingual JEV AI error tests + response formatting + loose JSON + bilingual SYSTEM_PROMPTS + OTPM auto-adjust + ADR-G014 autoRetry passed!`);

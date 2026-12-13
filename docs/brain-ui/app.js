@@ -9658,7 +9658,10 @@ async function triggerAiRefinePrompt() {
             );
             markAiInferenceError(errObj, { context: 'refine-prompt' });
             if (res.status === 429 || res.status === 402 || errData.quotaExceeded) {
-                showQuotaExceededModal(errObj);
+                const canAutoRetry = !!(errObj.autoRetry && errObj.autoRetry.enabled);
+                if (!canAutoRetry) {
+                    showQuotaExceededModal(errObj);
+                }
                 if (statusEl) {
                     statusEl.innerHTML = renderFriendlyAiErrorCard(errObj, {
                         onRetryClick: 'triggerAiRefinePrompt()'
@@ -9670,6 +9673,7 @@ async function triggerAiRefinePrompt() {
         }
 
         const data = await res.json();
+        if (window.AiAutoRetryManager) window.AiAutoRetryManager.recordProgress('triggerAiRefinePrompt()');
         lastRefinedPromptText = data.refinedPrompt || '';
 
         // Exibe no Split View
@@ -9759,7 +9763,10 @@ async function triggerPreviewDecompose() {
             );
             markAiInferenceError(errObj, { context: 'decompose' });
             if (res.status === 429 || res.status === 402 || errData.quotaExceeded) {
-                showQuotaExceededModal(errObj);
+                const canAutoRetry = !!(errObj.autoRetry && errObj.autoRetry.enabled);
+                if (!canAutoRetry) {
+                    showQuotaExceededModal(errObj);
+                }
                 if (resultsContainer) {
                     resultsContainer.innerHTML = renderFriendlyAiErrorCard(errObj, {
                         onRetryClick: 'triggerPreviewDecompose()'
@@ -9772,6 +9779,7 @@ async function triggerPreviewDecompose() {
         }
 
         const data = await res.json();
+        if (window.AiAutoRetryManager) window.AiAutoRetryManager.recordProgress('triggerPreviewDecompose()');
         const subtopics = data.subtopics || [];
 
         if (subtopics.length === 0) {
@@ -10522,6 +10530,7 @@ function handleResearchLiveProgress(info) {
     }
 
     if (info.step === 'decomposed' && Array.isArray(info.subtopics)) {
+        if (window.AiAutoRetryManager) window.AiAutoRetryManager.recordProgress();
         const listContainer = document.getElementById('rlLiveListContainer');
         if (listContainer) {
             listContainer.innerHTML = info.subtopics.map((st, i) => {
@@ -10584,6 +10593,10 @@ function handleResearchLiveProgress(info) {
     }
 
     if (info.step === 'file-generated') {
+        // Progresso real (novo arquivo gravado no disco, não apenas reaproveitado) zera o contador de falhas consecutivas
+        if (!info.reused && window.AiAutoRetryManager) {
+            window.AiAutoRetryManager.recordProgress();
+        }
         const curr = info.current || 1;
         const total = info.total || 8;
         const pct = Math.round((curr / total) * 100);
@@ -10634,6 +10647,8 @@ window.handleResearchLiveProgress = handleResearchLiveProgress;
  * Finaliza visualmente a pesquisa em tempo real com estado comemorativo e ações rápidas
  */
 async function finalizeLiveResearch(slug, topic, data) {
+    if (window.AiAutoRetryManager) window.AiAutoRetryManager.resetAll();
+    if (typeof clearAiInferenceError === 'function') clearAiInferenceError();
     const headline = document.getElementById('rlLiveStatusHeadline');
     const sub = document.getElementById('rlLiveStatusSub');
     const bar = document.getElementById('rlLiveBarFill');
@@ -10766,6 +10781,7 @@ async function forceReDecompose(slug, topic, definition) {
             throw errObj;
         }
         const data = await res.json();
+        if (window.AiAutoRetryManager) window.AiAutoRetryManager.recordProgress();
         const subtopics = data.subtopics || [];
         currentProposedSubtopics = subtopics;
 
@@ -10961,6 +10977,7 @@ async function confirmDeleteResearchLab(slug, topic) {
 }
 
 function closeDecomposeModal() {
+    if (window.AiAutoRetryManager) window.AiAutoRetryManager.cancelAll();
     const modal = document.getElementById('decomposeModal');
     if (modal) {
         modal.style.display = 'none';
@@ -11318,6 +11335,7 @@ function populateAiModelSelect(modelList, selectedModelId) {
  * Modal 2: Principal BYOK (Configuração de IA)
  */
 async function openAiSettingsModal() {
+    if (window.AiAutoRetryManager) window.AiAutoRetryManager.pauseAll();
     const modal = document.getElementById('aiSettingsModal');
     if (!modal) return;
 
@@ -12145,6 +12163,7 @@ function buildAiErrorFromResponse(res, errData = {}, fallbackPt = 'Erro ao consu
     errObj.isContextLimit = res.status === 413 || !!errData.isContextLimit;
     errObj.isTimeout = res.status === 408 || !!errData.isTimeout;
     errObj.retryAfter = errData.retryAfter || null;
+    errObj.autoRetry = errData.autoRetry || null;
     errObj.provider = errData.provider || null;
     errObj.providerName = errData.providerName || null;
     errObj.model = errData.model || null;
@@ -12164,6 +12183,7 @@ function normalizeClientAiError(err) {
             hint: err.hint || '',
             icon: err.icon || '⚠️',
             targetActions: Array.isArray(err.targetActions) ? err.targetActions : ['OPEN_AI_SETTINGS', 'RETRY_RESEARCH'],
+            autoRetry: err.autoRetry || null,
             rawError: err.rawError || rawMsg
         };
     }
@@ -12183,6 +12203,13 @@ function normalizeClientAiError(err) {
             errorCode: 'CLIENT_NETWORK_ERROR',
             ruleId: 'JEV-ERR-CLIENT-NETWORK',
             targetActions: ['RETRY_RESEARCH'],
+            autoRetry: {
+                enabled: true,
+                seconds: 15,
+                maxAttempts: 3,
+                source: 'client_policy',
+                reason: 'transient_network'
+            },
             rawError: rawMsg,
             isNetworkError: true
         };
@@ -12206,6 +12233,368 @@ function normalizeClientAiError(err) {
     };
 }
 
+// =============================================================================
+// AI AUTO-RETRY COUNTDOWN MANAGER (Orbital HUD Clock + Safe Auto-Execution)
+// =============================================================================
+const AiAutoRetryManager = (() => {
+    const CIRCUMFERENCE = 2 * Math.PI * 26; // r = 26 -> ~163.3628
+    const MOUNT_GRACE_MS = 400;
+    const MAX_REGISTERED_ACTIONS = 50;
+    const activeTimers = new Map();
+    const registeredActions = new Map();
+    const attemptHistory = new Map();
+    let seq = 0;
+
+    function registerAction(id, actionCode, contextKey) {
+        if (!id || !actionCode) return;
+        registeredActions.set(id, { actionCode, contextKey });
+        if (registeredActions.size > MAX_REGISTERED_ACTIONS) {
+            const oldestKey = registeredActions.keys().next().value;
+            if (oldestKey) registeredActions.delete(oldestKey);
+        }
+    }
+
+    function resolvePolicy(info) {
+        if (info && info.autoRetry && typeof info.autoRetry === 'object') {
+            return {
+                enabled: !!info.autoRetry.enabled && Number(info.autoRetry.seconds) > 0,
+                seconds: Math.max(0, Math.ceil(Number(info.autoRetry.seconds) || 0)),
+                maxAttempts: Math.max(1, Number(info.autoRetry.maxAttempts) || 3),
+                source: info.autoRetry.source || 'jev_policy',
+                reason: info.autoRetry.reason || ''
+            };
+        }
+
+        const code = String((info && info.errorCode) || '').toUpperCase();
+        const rule = String((info && info.ruleId) || '').toUpperCase();
+        const retryAfter = Math.ceil(Number(info && info.retryAfter) || 0);
+
+        if (retryAfter > 120) {
+            return { enabled: false, seconds: 0, maxAttempts: 0, source: 'provider_header', reason: 'retry_after_too_long' };
+        }
+
+        const policyMap = {
+            'JEV-ERR-OTPM-LIMIT': 45,
+            'RATE_LIMIT': 30,
+            'PROVIDER_OVERLOADED': 20,
+            'NETWORK_ERROR': 15,
+            'CLIENT_NETWORK_ERROR': 15,
+            'TIMEOUT': 10
+        };
+
+        const defaultSecs = policyMap[rule] || policyMap[code] || 0;
+        if (!defaultSecs) {
+            return { enabled: false, seconds: 0, maxAttempts: 0, source: 'none', reason: 'manual_action_required' };
+        }
+
+        const seconds = retryAfter > 0 ? Math.max(5, retryAfter) : defaultSecs;
+        return {
+            enabled: true,
+            seconds,
+            maxAttempts: 3,
+            source: retryAfter > 0 ? 'provider_header' : 'client_policy',
+            reason: code || rule
+        };
+    }
+
+    function nextId() {
+        seq += 1;
+        return `rl-retry-${Date.now()}-${seq}`;
+    }
+
+    function cancelByContext(contextKey) {
+        for (const [id, entry] of activeTimers.entries()) {
+            if (entry.contextKey === contextKey) {
+                clearInterval(entry.intervalId);
+                activeTimers.delete(id);
+            }
+        }
+    }
+
+    function cancel(id) {
+        const entry = activeTimers.get(id);
+        if (!entry) return;
+        clearInterval(entry.intervalId);
+        activeTimers.delete(id);
+    }
+
+    function cancelAll() {
+        for (const entry of activeTimers.values()) {
+            clearInterval(entry.intervalId);
+        }
+        activeTimers.clear();
+    }
+
+    function resetContext(contextKey) {
+        if (contextKey) {
+            attemptHistory.delete(contextKey);
+            cancelByContext(contextKey);
+        }
+    }
+
+    function resetAll() {
+        cancelAll();
+        attemptHistory.clear();
+    }
+
+    function recordProgress(contextKey) {
+        if (contextKey) {
+            attemptHistory.delete(contextKey);
+        } else {
+            attemptHistory.clear();
+        }
+        // Recuperação bem-sucedida limpa automaticamente o estado vermelho obsoleto do pill e do modal de IA
+        if (typeof clearAiInferenceError === 'function') {
+            clearAiInferenceError();
+        }
+    }
+
+    function updateDom(entry) {
+        const cardEl = document.getElementById(entry.cardId);
+        const isMountedVisible = !!(cardEl && document.body.contains(cardEl) && cardEl.offsetParent !== null);
+        if (!isMountedVisible) {
+            if (!entry.mountedOnce && (Date.now() - entry.createdAt) < MOUNT_GRACE_MS) {
+                return true;
+            }
+            cancel(entry.id);
+            return false;
+        }
+        entry.mountedOnce = true;
+
+        const isEn = getActiveCockpitLang() === 'en';
+        const remainingMs = Math.max(0, entry.remainingMs);
+        const totalMs = Math.max(1000, entry.totalMs);
+        const remainingSec = Math.ceil(remainingMs / 1000);
+        const fractionRemaining = Math.max(0, Math.min(1, remainingMs / totalMs));
+        const fractionElapsed = 1 - fractionRemaining;
+
+        const hudEl = cardEl.querySelector('.rl-auto-retry-hud');
+        const valueEl = cardEl.querySelector('.rl-clock-value');
+        const arcEl = cardEl.querySelector('.rl-clock-arc');
+        const orbitEl = cardEl.querySelector('.rl-clock-orbit-group');
+        const barFillEl = cardEl.querySelector('.rl-auto-retry-bar-fill');
+        const titleEl = cardEl.querySelector('.rl-auto-retry-title');
+        const subEl = cardEl.querySelector('.rl-auto-retry-sub');
+        const toggleBtn = cardEl.querySelector('.rl-auto-retry-toggle');
+        const retryBtnLabel = cardEl.querySelector('.rl-btn-retry-label');
+        const retryBtnFill = cardEl.querySelector('.rl-btn-retry-fill');
+
+        if (hudEl) {
+            hudEl.classList.toggle('is-paused', entry.paused);
+            hudEl.classList.toggle('is-imminent', !entry.paused && !entry.firing && remainingSec > 0 && remainingSec <= 5);
+            hudEl.classList.toggle('is-firing', !!entry.firing);
+        }
+
+        if (valueEl) {
+            valueEl.textContent = entry.firing ? 'GO' : `${remainingSec}s`;
+            if (entry.lastDisplayedSec !== remainingSec && !entry.paused && !entry.firing) {
+                entry.lastDisplayedSec = remainingSec;
+                valueEl.classList.remove('tick-pop');
+                void valueEl.offsetWidth;
+                valueEl.classList.add('tick-pop');
+            }
+        }
+
+        if (arcEl) {
+            const offset = CIRCUMFERENCE * fractionElapsed;
+            arcEl.style.strokeDashoffset = offset.toFixed(2);
+            if (entry.firing) {
+                arcEl.setAttribute('stroke', '#10b981');
+            } else if (!entry.paused && remainingSec > 0 && remainingSec <= 5) {
+                arcEl.setAttribute('stroke', `url(#${entry.id}-grad-imminent)`);
+            } else {
+                arcEl.setAttribute('stroke', `url(#${entry.id}-grad)`);
+            }
+        }
+
+        if (orbitEl) {
+            const angle = fractionElapsed * 360;
+            orbitEl.setAttribute('transform', `rotate(${angle.toFixed(2)} 32 32)`);
+        }
+
+        if (barFillEl) {
+            barFillEl.style.width = `${(fractionElapsed * 100).toFixed(1)}%`;
+        }
+
+        if (retryBtnFill) {
+            retryBtnFill.style.width = `${(fractionElapsed * 100).toFixed(1)}%`;
+        }
+
+        if (titleEl) {
+            if (entry.firing) {
+                titleEl.textContent = isEn ? '⚡ Retrying automatically...' : '⚡ Retomando automaticamente...';
+            } else if (entry.paused) {
+                titleEl.textContent = isEn ? 'Auto-retry paused' : 'Retomada automática pausada';
+            } else if (remainingSec <= 5) {
+                titleEl.textContent = isEn ? 'Resuming momentarily...' : 'Retomando em instantes...';
+            } else {
+                titleEl.textContent = isEn ? 'Auto-retry scheduled' : 'Retomada automática programada';
+            }
+        }
+
+        if (subEl) {
+            const attemptBadge = isEn
+                ? `Auto attempt ${entry.attemptNumber}/${entry.maxAttempts}`
+                : `Tentativa auto ${entry.attemptNumber}/${entry.maxAttempts}`;
+            if (entry.firing) {
+                subEl.textContent = isEn
+                    ? `Executing retry now · ${attemptBadge}`
+                    : `Executando nova tentativa agora · ${attemptBadge}`;
+            } else if (entry.paused) {
+                subEl.textContent = isEn
+                    ? `Click Resume or Try Now whenever ready · ${attemptBadge}`
+                    : `Clique em Retomar ou Tentar Agora quando quiser · ${attemptBadge}`;
+            } else {
+                subEl.textContent = isEn
+                    ? `Will retry automatically at 0s · ${attemptBadge}`
+                    : `Tentando novamente automaticamente ao zerar · ${attemptBadge}`;
+            }
+        }
+
+        if (toggleBtn) {
+            if (entry.firing) {
+                toggleBtn.style.display = 'none';
+            } else {
+                toggleBtn.textContent = entry.paused
+                    ? (isEn ? '▶ Resume' : '▶ Retomar')
+                    : (isEn ? '⏸ Pause' : '⏸ Pausar');
+            }
+        }
+
+        if (retryBtnLabel) {
+            if (entry.firing) {
+                retryBtnLabel.textContent = isEn ? '⚡ Retrying...' : '⚡ Retomando...';
+            } else if (entry.paused) {
+                retryBtnLabel.textContent = isEn ? '🔄 Try Again' : '🔄 Tentar Novamente';
+            } else {
+                retryBtnLabel.textContent = isEn
+                    ? `🔄 Try Now (${remainingSec}s)`
+                    : `🔄 Tentar Agora (${remainingSec}s)`;
+            }
+        }
+
+        return true;
+    }
+
+    function executeAction(actionCode) {
+        if (!actionCode) return;
+        try {
+            const fn = new Function(actionCode);
+            fn();
+        } catch (err) {
+            console.error('❌ [AiAutoRetryManager] Failed to execute retry action:', err);
+        }
+    }
+
+    function start({ id, cardId, contextKey, actionCode, seconds, maxAttempts, attemptNumber }) {
+        cancelByContext(contextKey);
+        const totalMs = Math.max(5, seconds) * 1000;
+        const entry = {
+            id,
+            cardId,
+            contextKey,
+            actionCode,
+            totalMs,
+            remainingMs: totalMs,
+            createdAt: Date.now(),
+            mountedOnce: false,
+            lastTickAt: Date.now(),
+            lastDisplayedSec: seconds,
+            paused: false,
+            firing: false,
+            maxAttempts,
+            attemptNumber,
+            intervalId: null
+        };
+
+        entry.intervalId = setInterval(() => {
+            const now = Date.now();
+            const delta = now - entry.lastTickAt;
+            entry.lastTickAt = now;
+
+            if (entry.paused || entry.firing) {
+                const cardEl = document.getElementById(entry.cardId);
+                const stillVisible = !!(cardEl && document.body.contains(cardEl) && cardEl.offsetParent !== null);
+                if (!stillVisible && (entry.mountedOnce || (now - entry.createdAt) >= MOUNT_GRACE_MS)) {
+                    cancel(entry.id);
+                }
+                return;
+            }
+
+            entry.remainingMs = Math.max(0, entry.remainingMs - delta);
+            const stillAlive = updateDom(entry);
+            if (!stillAlive) return;
+
+            if (entry.remainingMs <= 0) {
+                entry.firing = true;
+                updateDom(entry);
+                cancel(entry.id);
+                attemptHistory.set(contextKey, attemptNumber);
+                setTimeout(() => {
+                    executeAction(entry.actionCode);
+                }, 260);
+            }
+        }, 120);
+
+        activeTimers.set(id, entry);
+        requestAnimationFrame(() => updateDom(entry));
+    }
+
+    function togglePause(id) {
+        const entry = activeTimers.get(id);
+        if (!entry || entry.firing) return;
+        entry.paused = !entry.paused;
+        entry.lastTickAt = Date.now();
+        updateDom(entry);
+    }
+
+    function pauseAll() {
+        for (const entry of activeTimers.values()) {
+            if (!entry.paused && !entry.firing) {
+                entry.paused = true;
+                entry.lastTickAt = Date.now();
+                updateDom(entry);
+            }
+        }
+    }
+
+    function triggerNow(id) {
+        const entry = activeTimers.get(id);
+        const reg = registeredActions.get(id);
+        const actionCode = (entry && entry.actionCode) || (reg && reg.actionCode);
+        const key = (entry && entry.contextKey) || (reg && reg.contextKey);
+        if (entry) {
+            cancel(id);
+        }
+        if (key) {
+            attemptHistory.delete(key);
+        }
+        executeAction(actionCode);
+    }
+
+    function getAttempts(contextKey) {
+        return attemptHistory.get(contextKey) || 0;
+    }
+
+    return {
+        CIRCUMFERENCE,
+        resolvePolicy,
+        nextId,
+        registerAction,
+        start,
+        togglePause,
+        pauseAll,
+        triggerNow,
+        cancel,
+        cancelAll,
+        resetContext,
+        resetAll,
+        recordProgress,
+        getAttempts
+    };
+})();
+window.AiAutoRetryManager = AiAutoRetryManager;
+
 function renderFriendlyAiErrorCard(err, options = {}) {
     const info = normalizeClientAiError(err);
     const isEn = getActiveCockpitLang() === 'en';
@@ -12218,16 +12607,97 @@ function renderFriendlyAiErrorCard(err, options = {}) {
     const btnRetryLabel = isEn ? '🔄 Try Again' : '🔄 Tentar Novamente';
     const techSummaryLabel = isEn ? 'View technical details' : 'Ver detalhes técnicos';
 
+    const retryId = AiAutoRetryManager.nextId();
+    const cardId = `${retryId}-card`;
+    const contextKey = options.retryContextKey || options.onRetryClick || info.ruleId || 'default';
+    const autoPolicy = showRetryBtn ? AiAutoRetryManager.resolvePolicy(info) : { enabled: false, seconds: 0, maxAttempts: 0 };
+    const previousAttempts = AiAutoRetryManager.getAttempts(contextKey);
+    const limitReached = autoPolicy.enabled && previousAttempts >= autoPolicy.maxAttempts;
+    const shouldAutoRetry = autoPolicy.enabled && !limitReached;
+    const nextAttemptNumber = previousAttempts + 1;
+
+    if (showRetryBtn) {
+        AiAutoRetryManager.registerAction(retryId, options.onRetryClick, contextKey);
+    }
+
+    if (shouldAutoRetry) {
+        setTimeout(() => {
+            AiAutoRetryManager.start({
+                id: retryId,
+                cardId,
+                contextKey,
+                actionCode: options.onRetryClick,
+                seconds: autoPolicy.seconds,
+                maxAttempts: autoPolicy.maxAttempts,
+                attemptNumber: nextAttemptNumber
+            });
+        }, 0);
+    }
+
     const techLines = [
         info.ruleId ? `Rule: ${info.ruleId}` : '',
         info.errorCode ? `Code: ${info.errorCode}` : '',
         info.providerName ? `Provider: ${info.providerName}` : '',
         info.model ? `Model: ${info.model}` : '',
+        autoPolicy.enabled ? `AutoRetry: ${autoPolicy.seconds}s (${autoPolicy.source}, ${Math.min(nextAttemptNumber, autoPolicy.maxAttempts)}/${autoPolicy.maxAttempts})` : '',
         info.rawError ? `Raw: ${info.rawError}` : ''
     ].filter(Boolean).join('\n');
 
+    const circ = AiAutoRetryManager.CIRCUMFERENCE.toFixed(2);
+    const gradId = `${retryId}-grad`;
+    const gradImminentId = `${retryId}-grad-imminent`;
+
+    const autoRetryHudHtml = shouldAutoRetry ? `
+        <div class="rl-auto-retry-hud" role="status" aria-live="polite">
+            <div class="rl-clock-wrap" title="${isEn ? 'Automatic retry countdown' : 'Contagem regressiva para retomada automática'}">
+                <svg class="rl-clock-svg" viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#f59e0b" />
+                            <stop offset="100%" stop-color="#fb7185" />
+                        </linearGradient>
+                        <linearGradient id="${gradImminentId}" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#a855f7" />
+                            <stop offset="100%" stop-color="#38bdf8" />
+                        </linearGradient>
+                    </defs>
+                    <circle class="rl-clock-ticks" cx="32" cy="32" r="30" fill="none" stroke-width="1.5" stroke-dasharray="1.5 6.35" />
+                    <circle class="rl-clock-track" cx="32" cy="32" r="26" fill="none" stroke-width="3.5" />
+                    <circle class="rl-clock-arc" cx="32" cy="32" r="26" fill="none" stroke="url(#${gradId})" stroke-width="3.8" stroke-linecap="round"
+                        stroke-dasharray="${circ}" stroke-dashoffset="0" transform="rotate(-90 32 32)" />
+                    <g class="rl-clock-orbit-group" transform="rotate(0 32 32)">
+                        <circle class="rl-clock-orbit-dot" cx="32" cy="6" r="3.1" />
+                    </g>
+                </svg>
+                <span class="rl-clock-value">${autoPolicy.seconds}s</span>
+            </div>
+            <div class="rl-auto-retry-info">
+                <div class="rl-auto-retry-top">
+                    <span class="rl-auto-retry-title">${isEn ? 'Auto-retry scheduled' : 'Retomada automática programada'}</span>
+                    <button type="button" class="rl-auto-retry-toggle" onclick="window.AiAutoRetryManager.togglePause('${retryId}')">
+                        ${isEn ? '⏸ Pause' : '⏸ Pausar'}
+                    </button>
+                </div>
+                <div class="rl-auto-retry-sub">
+                    ${isEn
+                        ? `Will retry automatically at 0s · Auto attempt ${nextAttemptNumber}/${autoPolicy.maxAttempts}`
+                        : `Tentando novamente automaticamente ao zerar · Tentativa auto ${nextAttemptNumber}/${autoPolicy.maxAttempts}`}
+                </div>
+                <div class="rl-auto-retry-bar">
+                    <div class="rl-auto-retry-bar-fill" style="width:0%;"></div>
+                </div>
+            </div>
+        </div>
+    ` : (limitReached ? `
+        <div class="rl-auto-retry-limit-note">
+            🛑 ${isEn
+                ? `Auto-retry limit reached (${autoPolicy.maxAttempts}/${autoPolicy.maxAttempts} consecutive attempts without progress). Click Try Again manually or switch model/provider.`
+                : `Limite de retomadas automáticas atingido (${autoPolicy.maxAttempts}/${autoPolicy.maxAttempts} tentativas consecutivas sem avanço). Clique em Tentar Novamente manualmente ou troque de modelo/provedor.`}
+        </div>
+    ` : '');
+
     return `
-        <div class="rl-jev-error-card" style="background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.32); border-radius:10px; padding:${isCompact ? '12px 14px' : '16px'}; margin-top:8px; text-align:left; color:var(--text-primary);">
+        <div id="${cardId}" class="rl-jev-error-card" style="background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.32); border-radius:10px; padding:${isCompact ? '12px 14px' : '16px'}; margin-top:8px; text-align:left; color:var(--text-primary);">
             ${!isCompact ? `
                 <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:13.5px; color:#fca5a5; margin-bottom:6px;">
                     <span>${escapeHtml(info.icon || '⚠️')}</span>
@@ -12242,15 +12712,17 @@ function renderFriendlyAiErrorCard(err, options = {}) {
                     💡 ${escapeHtml(info.hint)}
                 </div>
             ` : ''}
+            ${autoRetryHudHtml}
             <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
                 ${showSettingsBtn ? `
-                    <button type="button" class="btn-rl-action primary" onclick="openAiSettingsModal()">
+                    <button type="button" class="btn-rl-action primary" onclick="window.AiAutoRetryManager.pauseAll(); openAiSettingsModal();">
                         ${btnSettingsLabel}
                     </button>
                 ` : ''}
                 ${showRetryBtn ? `
-                    <button type="button" class="btn-rl-action" onclick="${options.onRetryClick}">
-                        ${btnRetryLabel}
+                    <button type="button" class="btn-rl-action ${shouldAutoRetry ? 'rl-btn-retry-live' : ''}" onclick="window.AiAutoRetryManager.triggerNow('${retryId}')">
+                        ${shouldAutoRetry ? '<span class="rl-btn-retry-fill" style="width:0%;"></span>' : ''}
+                        <span class="rl-btn-retry-label">${shouldAutoRetry ? (isEn ? `🔄 Try Now (${autoPolicy.seconds}s)` : `🔄 Tentar Agora (${autoPolicy.seconds}s)`) : btnRetryLabel}</span>
                     </button>
                 ` : ''}
             </div>
@@ -12321,6 +12793,31 @@ function markAiInferenceError(err, options = {}) {
     }
 }
 
+function clearAiInferenceError() {
+    const btn = document.getElementById('btnAiGatewayModal');
+    const hadError = !!lastAiInferenceError ||
+        !!(window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.lastError) ||
+        !!(btn && btn.classList.contains('quota-exceeded'));
+    if (!hadError) return;
+
+    lastAiInferenceError = null;
+    if (window.AI_GATEWAY_CONFIG && window.AI_GATEWAY_CONFIG.lastError) {
+        window.AI_GATEWAY_CONFIG.lastError = null;
+    }
+
+    if (window.AI_GATEWAY_CONFIG && typeof updateAiGatewayPillUI === 'function') {
+        updateAiGatewayPillUI(window.AI_GATEWAY_CONFIG);
+    } else if (btn) {
+        btn.classList.remove('quota-exceeded');
+        btn.classList.add('connected');
+    }
+
+    if (typeof renderAiSettingsQuotaBanner === 'function') {
+        renderAiSettingsQuotaBanner();
+    }
+}
+window.clearAiInferenceError = clearAiInferenceError;
+
 function renderAiSettingsQuotaBanner() {
     const banner = document.getElementById('aiSettingsQuotaBanner');
     if (!banner) return;
@@ -12372,6 +12869,7 @@ function dismissAiSettingsQuotaBanner() {
 }
 
 function showAiErrorModal(err, options = {}) {
+    if (window.AiAutoRetryManager) window.AiAutoRetryManager.pauseAll();
     const info = normalizeClientAiError(err);
     const isEn = getActiveCockpitLang() === 'en';
     markAiInferenceError(info, options);

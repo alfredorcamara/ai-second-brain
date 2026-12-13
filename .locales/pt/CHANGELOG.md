@@ -7,6 +7,68 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.6.1] — 2026-12-13
+
+### ⏱️ Auto-Retomada Inteligente com Relógio Orbital SVG & Budget por Progresso (ADR-G014)
+- **Política Determinística `autoRetry` no Motor JEV (`scripts/ai-error-decision-provider.js`)**:
+  - Classificação em 0ms / zero tokens com contrato estruturado `autoRetry` (`enabled`, `seconds`, `maxAttempts`, `source`, `reason`), priorizando o cabeçalho real `Retry-After` do provedor (teto seguro de `120s`) e aplicando janelas calibradas por categoria: **TPM/OTPM (`45s`)**, **Rate Limit 429 (`30s`)**, **Provedor 5xx/529 (`20s`)**, **Rede (`15s`)** e **Timeout 408 (`10s`)**.
+  - Erros que exigem ação humana (`NO_API_KEY`, `AUTH_ERROR`, `INSUFFICIENT_CREDITS`, `QUOTA_EXHAUSTED` diária, `MODEL_NOT_FOUND`, `WEAK_MODEL_OUTPUT`, 413 puro e `OLLAMA_OFFLINE`) mantêm `autoRetry.enabled = false`.
+- **Relógio Orbital HUD & Gerenciador `AiAutoRetryManager` (`docs/brain-ui/app.js` e `style.css`)**:
+  - Cronômetro circular SVG puro (zero dependências) com arco regressivo luminoso, ponto orbital animado, transição cromática nos últimos 5s, `tabular-nums`, suporte a `prefers-reduced-motion` e botão **`🔄 Tentar Agora (Xs)`** com barra viva sempre clicável.
+  - **Budget de retentativas baseado em progresso real (`recordProgress`)**: teto anti-loop de 3 falhas consecutivas **sem avanço** — qualquer novo arquivo efetivamente gravado (`!info.reused`) ou etapa concluída zera o contador para `0/3`, permitindo que pesquisas longas em planos gratuitos concluam de ponta a ponta.
+  - **Controle total e blindagem de ciclo de vida**: `Pausar/Retomar`, registro interno de ações (`registeredActions`, imune a aspas nos tópicos), pausa automática ao abrir Configurações de IA ou `#aiErrorModal`, tolerância de montagem assíncrona (`400ms`), autolimpeza ao fechar modais e **limpeza automática do alerta vermelho do topo (`clearAiInferenceError()`)** após recuperação bem-sucedida.
+- **Documentação, Memória & Testes**:
+  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
+  - Suíte unitária `scripts/test-ai-error-jev.js` expandida cobrindo todas as regras de `autoRetry` (15/15 aprovados).
+
+---
+
+## [1.6.0] — 2026-12-10
+
+### 💚 Painel de Consumo & Economia de IA (FinOps Local · Zero Admin Key)
+- **Ledger Local de Telemetria (`scripts/usage-ledger.js` e `scripts/ai-pricing.js`)**:
+  - Gravação local 100% privada em `.brain-telemetry/usage-AAAA-MM.jsonl` (ignorado pelo `.gitignore`) contendo **apenas metadados numéricos** (provedor, modelo, etapa, tokens, custo estimado e horário — zero prompts, zero código-fonte).
+  - Tabela editável de preços de referência em `config/ai-pricing.json` + captura automática de preços dinâmicos do OpenRouter + custo `$0,00` para Ollama local e modelos `:free`.
+  - Separação transparente entre economia **🟢 Medida** (acertos de cache de memória/disco e reaproveitamento de arquivos `.md` no Research Lab via frontmatter `tokens:`) e **🟡 Estimada** (decisões JEV em 0ms e contexto cirúrgico no *Pergunte ao Cérebro*), além do indicador de **🛟 Falhas recuperadas automaticamente** (sem inflar valores em dinheiro).
+- **Cache Persistente em Disco & Alerta de Orçamento Mensal (`scripts/ai-gateway.js`)**:
+  - Cache persistente opcional em `.brain-telemetry/cache/` (ativável/desativável na UI e com botão *Limpar Cache*) para manter a economia de tokens mesmo após reiniciar o servidor.
+  - Alerta configurável de orçamento mensal (aviso visual ao atingir 80% do teto definido em USD).
+  - Telemetria de cota compatível com **qualquer API Key comum** (sem exigir Admin Key): leitura de cabeçalhos `x-ratelimit-*` / `anthropic-ratelimit-*` e saldo da chave como bônus quando OpenRouter estiver ativo (`/api/v1/key`).
+- **Nova Aba `💚 Economia de IA` no Cockpit (`docs/brain-ui/`)**:
+  - 4 KPIs no topo (Consumido, Custo Estimado, Economizado e Eficiência do Cérebro em donut SVG), gráfico diário SVG (Consumo vs. Economia), breakdown por estratégia, card de Saúde da Cota, tabela por provedor/modelo, feed de atividade recente, filtros (período com **`Hoje` / `Today`** em horário local, 7d, 30d padrão, 90d e todo o histórico; projeto; provedor), toggle `USD ⇄ BRL` (taxa manual), exportação CSV, modal *Como calculamos* e atualização ao vivo via SSE (`usage-updated`).
+  - Mini-widget de consumo/eficiência na barra superior (`💚 86.7k · 93%`) e resumo de tokens/reaproveitamento ao finalizar pesquisas no Research Lab.
+  - **Redesign Compacto e Responsivo da Topbar (`index.html`, `style.css`, `vault.js`, `app.js`)**: remoção da pílula redundante de versão no topo (preservada no rodapé da sidebar), conversão de *Ao Vivo (Disco)* e *Conectar Pasta* em botões-ícone `32×32px` no mesmo padrão visual do Grafo 3D com tooltips bilíngues dinâmicos, divisor vertical separando Ações de IA de Utilidades, preservação de `🌐 PT | EN` e breakpoints responsivos (`1360px`, `1200px`, `1060px`) para notebooks.
+  - **Lista de Projetos Clean + Toggle `⊞ Cards ⇄ ☰ Lista` (`index.html`, `app.js`, `style.css`, `cockpit-i18n.js`)**: cards enxutos sem redundância visual (caminho `projects/<pasta>/` no tooltip, barra fina de governança + 4 mini-chips clicáveis em uma única linha, rodapé unificado com ações sutis e `Abrir →`) e modo alternativo de **Lista Compacta** tabular (colunas alinhadas para Projeto, Stack `fit-content`, Status com indicador integrado, Governança, Métricas e Ações) com preferência salva em `localStorage`.
+  - Vitrine interativa adicionada à Demo pública (`demo-mode.js` e `demo/index.html`).
+- **Correção & Testes**:
+  - **Sincronização de Estado & Resumabilidade no Research Lab (`scripts/research-engine.js`, `server.js`, `docs/brain-ui/app.js`)**: persistência incremental de `meta.generatedFiles` a cada arquivo salvo/reaproveitado, re-scan do Vault + broadcast SSE mesmo em falha parcial, reconciliação disco + `_meta.json` com fetch fresco ao abrir *Subtópicos & Arquivos* e ao retomar/recalcular (pré-marcando `✅ Já no disco`), além de badge `⚠️ Parcial (X/Y)` e botão `▶️ Retomar Pesquisa` no card.
+  - Corrigido bug em `scripts/locale-docs-manager.js` (`aiGateway.callChatCompletion` ➔ `aiGateway.chatCompletion`) na tradução de arquivos customizados com IA.
+  - Adicionada suite unitária `scripts/test-usage-ledger.js` (incluindo filtro `period='today'` no fuso horário local).
+
+---
+
+## [1.5.9] — 2026-12-10
+
+### 🛡️ Classificador Unificado de Erros de IA (Motor JEV) & Research Lab Bilíngue (PT ⇄ EN)
+- **Motor JEV de Triagem de Erros de IA (`scripts/ai-error-decision-provider.js`)**:
+  - Criado `AiErrorDecisionProvider extends IDecisionProvider` (0ms, zero tokens, 100% determinístico) para classificar erros de provedores de IA em regras auditáveis (`JEV-ERR-CREDITS-402`, `JEV-ERR-QUOTA-DAILY`, `JEV-ERR-RATE-LIMIT-429`, `JEV-ERR-CONTEXT-413`, `JEV-ERR-WEAK-MODEL-JSON`, `JEV-ERR-WEAK-MODEL-EMPTY`, `JEV-ERR-AUTH-401`, `JEV-ERR-MODEL-404`, `JEV-ERR-PROVIDER-5XX`, `JEV-ERR-NETWORK-OLLAMA`, `JEV-ERR-TIMEOUT-408`).
+  - Mensagens amigáveis, títulos e sugestões de ação sempre resolvidos no idioma configurado no projeto (**PT** ou **EN**), sem vazar mensagens cruas em inglês das APIs externas.
+- **Resiliência para Modelos Menores & Auto-Ajuste de `max_tokens` (`scripts/ai-gateway.js` e `scripts/research-engine.js`)**:
+  - **Auto-ajuste automático de `max_tokens`**: quando o provedor rejeita a chamada por limite de tokens de saída por minuto (`OTPM` / `reduce max_tokens`, ex.: `Limit 1000, Requested 3500` em planos gratuitos como Groq), o Gateway detecta o limite informado pela API e reenvia automaticamente com `max_tokens` reduzido (~92% do teto, mínimo 256), concluindo a síntese sem interromper a pesquisa nem exigir créditos pagos.
+  - `decomposeResearchTopic` atualizado para usar `parseJsonLoose`, validação estrutural e **1 tentativa automática de reparo** antes de sinalizar falha de capacidade do modelo (`WEAK_MODEL_OUTPUT`).
+  - `synthesizeSubtopic` e `refineResearchPrompt` validam conteúdo mínimo para impedir gravação de arquivos `.md` vazios ou truncados.
+  - Limpeza automática de metadados de erro antigo (`lastError`, `lastErrorCode`, `lastRuleId`, `failedAt`) no `_meta.json` quando a pesquisa é concluída com sucesso.
+- **Geração de Conteúdo 100% Bilíngue no Research Lab (`scripts/ai-gateway.js`, `scripts/research-engine.js`, `server.js`)**:
+  - `SYSTEM_PROMPTS` (`refinePrompt`, `decompose`, `synthesizeSubtopic`), prompts de usuário, `OVERVIEW.md` inicial/consolidado, frontmatter (`language`), rodapés e eventos SSE respeitam o idioma ativo do projeto (`brain.config.json` / `X-Brain-Lang`).
+- **UX de Erros Acionáveis no Cockpit (`docs/brain-ui/app.js` e `docs/brain-ui/index.html`)**:
+  - Cards de diagnóstico amigáveis nos fluxos de Refinar Prompt, Decompor, Re-decompor e Síntese em Tempo Real, com botões diretos **`⚙️ Trocar Modelo / Provedor`** (modal `#aiSettingsModal` elevado para `z-index: 10080`) e **`🔄 Tentar Novamente`**, além de bloco recolhível com detalhes técnicos (`ruleId`, `errorCode`, erro bruto).
+  - Parada automática do spinner no card ativo (`.live-active` ➔ `⚠️ Interrompido` / `⚠️ Interrupted`) quando a síntese falha no meio da execução.
+  - `showAiErrorModal`, `renderAiSettingsQuotaBanner` e `testCurrentAiConnection` unificados ao payload JEV e bilíngues (PT ⇄ EN).
+- **Testes Unitários (`scripts/test-ai-error-jev.js`)**:
+  - Suite determinística cobrindo 13 cenários de erro de IA em PT e EN, `formatAiErrorResponse`, `parseJsonLoose` e `SYSTEM_PROMPTS` bilíngues.
+
+---
+
 ## [1.5.8] — 2026-11-17
 
 ### 🎨 UX/UI do Objetivo do Projeto & Reconhecimento Seguro de Tags Inline
@@ -72,12 +134,14 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ### 🎯 Usabilidade no Quickstart Studio & Resiliência Visual
 - **Sabatina Técnica com IA (Grill Studio) — Ações Fixadas & Scrollbar Fluida (`style.css`)**:
-  - Correção de cálculo de altura no modal para garantir que as caixas de ação do rodapé permaneçam 100% visíveis e sem cortes.
-  - Implementação de barra de rolagem inteligente com destaque neon/gradiente na lista de decisões arquiteturais.
-- **Resiliência de Diagramas Arquiteturais SVG**:
-  - Remoção de query strings de versão (`?v=...`) nas tags `<img>` dos diagramas que causavam falha de arquivo não encontrado no Windows.
+  - Correção de cálculo de altura no modal para garantir que as caixas de ação do rodapé (`+ Aprofundar Sabatina` e `🚀 Gerar Contratos com IA`) permaneçam 100% visíveis, ancoradas e sem cortes no limite inferior.
+  - Implementação de barra de rolagem inteligente com destaque neon/gradiente na lista de decisões arquiteturais (`#qsGrillQuestionsList`).
+  - Tratamento responsivo para notebooks e monitores de alta escala (Windows 125%/150%).
+- **Resiliência de Diagramas Arquiteturais SVG (`index.html`, `app.js` e `server.js`)**:
+  - Remoção de query strings de versão (`?v=...`) nas tags `<img>` dos diagramas conceituais da documentação que causavam falha de arquivo não encontrado no sistema de arquivos NTFS/Windows (`file:///`).
+  - Adicionado tratador resiliente de fallback `handleDiagramImgError` com suporte a múltiplos caminhos relativos e alternância de idioma.
 - **AI Gateway — Governança e Estabilidade de Provedores Oficiais**:
-  - Foco estrito em provedores de IA com APIs públicas e documentadas (Gemini, Groq, OpenAI, Claude, OpenRouter, Ollama e Custom).
+  - Foco estrito em provedores de IA com APIs públicas e documentadas (Google Gemini, Groq Cloud, OpenAI, Anthropic Claude, OpenRouter, Ollama Local e Endpoints Customizados compatíveis).
 
 ## [1.5.2] — 2026-11-17
 

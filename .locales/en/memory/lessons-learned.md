@@ -24,6 +24,17 @@
 - **Context**: AI provider failures (exhausted credits `402`, quota/rate limits `429`, free-tier output-tokens-per-minute `OTPM` ceilings whose upsell URLs contain `billing`, or malformed JSON/empty responses from smaller models) leaked raw English errors or falsely accused free-tier models of lacking credits.
 - **Validated Pattern**: Every AI inference failure must go through `AiErrorDecisionProvider` (`scripts/ai-error-decision-provider.js`, JEV pattern at 0ms/0 tokens) — stripping URLs before checking billing keywords, evaluating `OTPM/TPM` before credits, and never suggesting the already-active provider. In addition, `ai-gateway.js` must automatically downscale `max_tokens` (~92% of the API-reported ceiling) whenever a provider returns `reduce max_tokens` / `OTPM Limit X, Requested Y`.
 
+### Lesson: Safe Countdown Auto-Retry for Transient AI Errors (ADR-G014)
+- **Context**: During temporary token-window limits (TPM/OTPM), 429 rate limits, 5xx instability, or timeouts, forcing repeated manual wait-and-click interrupts live synthesis; conversely, blind retries on auth/daily-quota errors, without lifecycle cleanup or with cumulative caps instead of progress-based budgets, would cause infinite loops or premature stops on long runs (e.g. halting at 8/9 files despite steady progress).
+- **Validated Pattern**: Eligibility and wait durations must be decided deterministically by the JEV engine (`autoRetry` in `ai-error-decision-provider.js`), prioritizing provider `retryAfter` (120s cap) and excluding manual-action errors. On the Cockpit, `AiAutoRetryManager` keeps a single timer per context with an internal action registry (no inline escaped JS), DOM/visibility auto-cleanup, auto-pause on AI Settings or `#aiErrorModal`, always-clickable **Try Now**, **Pause/Resume** control, automatic clearing of stale topbar/modal quota alerts (`clearAiInferenceError()`) upon successful recovery, and a **progress-based anti-loop cap** (max 3 consecutive failures without progress; any new real progress calls `recordProgress()` to reset to `0/3`).
+
+### Lesson: Preventing Large-File Truncation (>500 KB) in IDE Diff Previews
+- **Context**: Editing monolithic files larger than ~512 KB (such as `docs/brain-ui/app.js` at ~708 KB) through IDE diff-preview edit flows can truncate the file right at the 512 KB boundary, inserting `... [truncated for diff preview]` and dropping the remainder of the file — resulting in a `SyntaxError` that freezes the Cockpit boot screen at `0%`.
+- **Validated Pattern**:
+  1. When patching files >500 KB (such as `docs/brain-ui/app.js`), apply changes via deterministic Node patch scripts directly on disk or isolate new features into dedicated JS modules instead of relying on truncated IDE diff previews.
+  2. Always run `node --check docs/brain-ui/app.js` and verify total line count after any edit.
+  3. Prefer extracting new Cockpit subsystems into modular JS files loaded by `index.html` rather than growing `app.js` further.
+
 ### Lesson: Preserving Original Documents in `SPECS/`
 - **Context**: Briefing documents or PRDs provided at project kickoff risked being forgotten after contract generation.
 - **Validated Pattern**: Saving copies of original briefings under the project's `SPECS/` directory ensures traceability and prevents the AI from asking redundant questions during technical interviews.

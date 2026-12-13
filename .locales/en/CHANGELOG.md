@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.1] — 2026-12-13
+
+### ⏱️ Smart Auto-Retry with Orbital SVG Clock & Progress-Based Budget (ADR-G014)
+- **Deterministic `autoRetry` Policy in the JEV Engine (`scripts/ai-error-decision-provider.js`)**:
+  - 0ms / zero-token classification emitting a structured `autoRetry` contract (`enabled`, `seconds`, `maxAttempts`, `source`, `reason`), prioritizing real upstream `Retry-After` headers (safe `120s` cap) and applying calibrated defaults per category: **TPM/OTPM (`45s`)**, **429 Rate Limit (`30s`)**, **5xx/529 Overloaded (`20s`)**, **Network (`15s`)**, and **408 Timeout (`10s`)**.
+  - Errors requiring human intervention (`NO_API_KEY`, `AUTH_ERROR`, `INSUFFICIENT_CREDITS`, daily `QUOTA_EXHAUSTED`, `MODEL_NOT_FOUND`, `WEAK_MODEL_OUTPUT`, pure 413, and `OLLAMA_OFFLINE`) keep `autoRetry.enabled = false`.
+- **Orbital Clock HUD & `AiAutoRetryManager` (`docs/brain-ui/app.js` and `style.css`)**:
+  - Pure SVG circular countdown (zero dependencies) with glowing progress arc, animated orbital dot, final-5s chromatic transition, `tabular-nums`, `prefers-reduced-motion` support, and a live-fill **`🔄 Try Now (Xs)`** button always clickable on demand.
+  - **Progress-based retry budget (`recordProgress`)**: anti-loop cap of 3 consecutive failures **without progress**—every newly persisted file (`!info.reused`) or completed step resets the budget to `0/3`, allowing long free-tier research runs to finish end to end.
+  - **Full user control & lifecycle shielding**: `Pause/Resume`, internal action registry (`registeredActions`, immune to quotes in topic names), auto-pause when opening AI Settings or `#aiErrorModal`, async mount grace (`400ms`), DOM auto-cleanup, and **automatic clearing of stale topbar/modal quota alerts (`clearAiInferenceError()`)** upon successful recovery.
+- **Docs, Memory & Tests**:
+  - Recorded **ADR-G014** in `decisions/GLOBAL_DECISIONS.md` and architectural lessons in `memory/lessons-learned.md` (including >500 KB diff truncation protection), with full bilingual parity across `.locales/pt/`, `.locales/en/`, and `vault-locales.js`.
+  - Expanded unit test suite `scripts/test-ai-error-jev.js` covering all `autoRetry` policies (15/15 passing).
+
+---
+
 ## [1.6.0] — 2026-12-10
 
 ### 💚 AI Economy & Consumption Dashboard (Local FinOps · Zero Admin Key)
