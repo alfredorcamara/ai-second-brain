@@ -18,8 +18,15 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
   - **Budget de retentativas baseado em progresso real (`recordProgress`)**: teto anti-loop de 3 falhas consecutivas **sem avanço** — qualquer novo arquivo efetivamente gravado (`!info.reused`) ou etapa concluída zera o contador para `0/3`, permitindo que pesquisas longas em planos gratuitos concluam de ponta a ponta.
   - **Controle total e blindagem de ciclo de vida**: `Pausar/Retomar`, registro interno de ações (`registeredActions`, imune a aspas nos tópicos), pausa automática ao abrir Configurações de IA ou `#aiErrorModal`, tolerância de montagem assíncrona (`400ms`), autolimpeza ao fechar modais e **limpeza automática do alerta vermelho do topo (`clearAiInferenceError()`)** após recuperação bem-sucedida.
 - **Documentação, Memória & Testes**:
-  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
+  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs e agrupamento por fuso horário IANA), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
   - Suíte unitária `scripts/test-ai-error-jev.js` expandida cobrindo todas as regras de `autoRetry` (15/15 aprovados).
+- **Fuso Horário IANA Automático no FinOps & Datas Locais (`scripts/usage-ledger.js`, `server.js`, `docs/brain-ui/app.js` e scripts CLI)**:
+  - Corrigido o agrupamento diário (`byDay`), filtro `period=today`, cálculo mensal e exportação CSV (`local_date` e `timezone`) para respeitar o fuso horário IANA real do navegador (`?tz=...`, com fallback seguro para o SO) mantendo os registros `.jsonl` em UTC — eliminando a virada prematura de dia às 21h no Brasil (`UTC-3`), sem GPS, sem GeoIP e 100% offline.
+  - Adicionado selo discreto **`🕒 Horário local (UTC-X)`** no gráfico FinOps (com o identificador IANA completo no tooltip) e corrigido `toISOString().split('T')[0]` em `server.js`, `ai-pricing.js`, `create-project.js`, `link-project.js` e `quickstart-grill.js`.
+  - Novos testes unitários de fuso horário (`America/Sao_Paulo`, `America/Rio_Branco`, `UTC`, `Asia/Tokyo`, fallback de fuso inválido e CSV) adicionados em `scripts/test-usage-ledger.js`.
+- **Integração Bilíngue com o Portal Oficial & Blog (`docs/brain-ui/index.html`, `style.css`, `app.js`)**:
+  - Título **`AI Second Brain ↗`** no Dashboard e na Documentação da Solução convertido em link sutil para o portal oficial (`https://alfredorcamara.github.io/ai-second-brain-site/`), acompanhando automaticamente o idioma do Cockpit (`PT` / `?lang=en`).
+  - Adicionada barra **📖 Aprofunde no Blog** nos 7 capítulos da Documentação da Solução conectando contextualmente todos os 16 artigos bilíngues (`blog/pt/` ⇄ `blog/en/`).
 
 ---
 

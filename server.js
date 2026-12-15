@@ -272,7 +272,7 @@ async function handleRequest(req, res) {
                 });
             }
 
-            const today = new Date().toISOString().split('T')[0];
+            const today = usageLedger.formatDateKeyInTz(new Date());
 
             // 1. PROJECT.md
             let projectMd = `# ${safeName}
@@ -598,7 +598,7 @@ Thumbs.db
             // Inicializa PROJECT.md e CURRENT_STATE.md se não existirem
             const projectMdPath = path.join(destLinkPath, 'PROJECT.md');
             const currentStateMdPath = path.join(destLinkPath, 'CURRENT_STATE.md');
-            const today = new Date().toISOString().split('T')[0];
+            const today = usageLedger.formatDateKeyInTz(new Date());
 
             if (!fs.existsSync(projectMdPath)) {
                 const starterProjectMd = i18nCli.tr(`# ${safeName}
@@ -2007,7 +2007,8 @@ External repository linked to AI Second Brain.
             const period = parsedUrl.searchParams.get('period') || '30d';
             const project = parsedUrl.searchParams.get('project') || 'all';
             const provider = parsedUrl.searchParams.get('provider') || 'all';
-            const summary = usageLedger.getSummary({ period, project, provider });
+            const tz = parsedUrl.searchParams.get('tz') || '';
+            const summary = usageLedger.getSummary({ period, project, provider, tz });
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ success: true, ...summary }));
         } catch (err) {
@@ -2084,7 +2085,8 @@ External repository linked to AI Second Brain.
             const period = parsedUrl.searchParams.get('period') || '30d';
             const project = parsedUrl.searchParams.get('project') || 'all';
             const provider = parsedUrl.searchParams.get('provider') || 'all';
-            const { csv } = usageLedger.exportCsv({ period, project, provider });
+            const tz = parsedUrl.searchParams.get('tz') || '';
+            const { csv } = usageLedger.exportCsv({ period, project, provider, tz });
             const filename = `ai-second-brain-usage-${period}.csv`;
             res.writeHead(200, {
                 'Content-Type': 'text/csv; charset=utf-8',

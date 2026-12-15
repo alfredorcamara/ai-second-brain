@@ -151,7 +151,38 @@ try {
     const weekSum = usageLedger.getSummary({ period: '7d' }, todayOpts);
     assert.strictEqual(weekSum.totals.consumedTokens, 1500, 'period=7d must include yesterday + today');
 
-    console.log('✅ All usage-ledger, ai-pricing, efficiency, budget alert, dedupe, clearLedger, period=today, and CSV export tests passed!');
+    // 6. Agrupamento por dia respeita fuso horário IANA (ex.: 21h13 em SP = 00h13 UTC do dia seguinte)
+    const tzOpts = { telemetryDir: path.join(tmpRoot, 'tz-grouping'), pricingPath };
+    fs.mkdirSync(tzOpts.telemetryDir, { recursive: true });
+    const crossMidnightRow = JSON.stringify({
+        ts: '2026-12-15T00:13:34.000Z',
+        kind: 'call', provider: 'groq', model: 'openai/gpt-oss-120b',
+        stage: 'synthesize', project: 'CRM',
+        inputTokens: 1000, outputTokens: 500, totalTokens: 1500, costUsd: 0.002, status: 'ok'
+    }) + '\n';
+    fs.writeFileSync(path.join(tzOpts.telemetryDir, 'usage-2026-12.jsonl'), crossMidnightRow, 'utf-8');
+
+    const spSum = usageLedger.getSummary({ period: 'all', tz: 'America/Sao_Paulo' }, tzOpts);
+    assert.strictEqual(spSum.timeZone, 'America/Sao_Paulo');
+    assert.strictEqual(spSum.byDay[0].date, '2026-12-14', '2026-12-15T00:13:34Z must bucket as 2026-12-14 in America/Sao_Paulo');
+
+    const acreSum = usageLedger.getSummary({ period: 'all', tz: 'America/Rio_Branco' }, tzOpts);
+    assert.strictEqual(acreSum.byDay[0].date, '2026-12-14', 'Must bucket as 2026-12-14 in America/Rio_Branco (UTC-5)');
+
+    const utcSum = usageLedger.getSummary({ period: 'all', tz: 'UTC' }, tzOpts);
+    assert.strictEqual(utcSum.byDay[0].date, '2026-12-15', 'Must bucket as 2026-12-15 in UTC');
+
+    const tokyoSum = usageLedger.getSummary({ period: 'all', tz: 'Asia/Tokyo' }, tzOpts);
+    assert.strictEqual(tokyoSum.byDay[0].date, '2026-12-15', 'Must bucket as 2026-12-15 in Asia/Tokyo (UTC+9)');
+
+    const invalidTzSum = usageLedger.getSummary({ period: 'all', tz: 'Mars/Olympus' }, tzOpts);
+    assert.ok(invalidTzSum.timeZone && invalidTzSum.timeZone !== 'Mars/Olympus', 'Invalid tz must safely fallback');
+
+    const tzCsv = usageLedger.exportCsv({ period: 'all', tz: 'America/Sao_Paulo' }, tzOpts);
+    assert.ok(tzCsv.csv.includes('local_date,timezone'), 'CSV must include local_date and timezone columns');
+    assert.ok(tzCsv.csv.includes('"2026-12-14","America/Sao_Paulo"'), 'CSV must format local_date in requested IANA tz');
+
+    console.log('✅ All usage-ledger, ai-pricing, efficiency, budget alert, dedupe, clearLedger, period=today, IANA timezone, and CSV export tests passed!');
 } finally {
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (_) {}
 }

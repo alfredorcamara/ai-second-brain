@@ -104,7 +104,8 @@ if (!hasProjectMd || !hasCurrentStateMd) {
         '\n📝 Inicializando metadados de governança na raiz do repositório...',
         '\n📝 Initializing governance metadata in repository root...'
     ));
-    const today = new Date().toISOString().split('T')[0];
+    const _now = new Date();
+    const today = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`;
 
     if (!hasProjectMd) {
         const starterProjectMd = tr(`# ${safeName}

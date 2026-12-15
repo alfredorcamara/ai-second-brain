@@ -555,7 +555,7 @@ async function generateDraft(aiGateway, projectInfo, answers, onProgress) {
     const safeName = sanitizeProjectName(rawName);
     const stack = (projectInfo.stack || 'Não definida').trim();
     const description = (projectInfo.description || '').trim();
-    const today = new Date().toISOString().split('T')[0];
+    const today = usageLedger.formatDateKeyInTz(new Date());
 
     const answersList = Array.isArray(answers) ? answers : [];
     const formattedQA = answersList.map((a, idx) => {
@@ -1139,7 +1139,7 @@ function commitProject(rootDir, projectInfo, contracts, options = {}) {
     const stack = (projectInfo.stack || 'Não definida').trim();
     const description = (projectInfo.description || 'Projeto criado no AI Second Brain').trim();
     const initGit = options.initGit !== false;
-    const today = new Date().toISOString().split('T')[0];
+    const today = usageLedger.formatDateKeyInTz(new Date());
 
     if (!safeName) {
         const err = new Error('Nome do projeto é obrigatório.');

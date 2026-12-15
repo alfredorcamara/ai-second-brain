@@ -16,9 +16,13 @@ const DEFAULT_PRICING_PATH = path.join(ROOT_DIR, 'config', 'ai-pricing.json');
 // Preços dinâmicos recebidos em tempo real (ex.: campo pricing dos modelos do OpenRouter)
 const dynamicModelPrices = new Map();
 
+function getLocalDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function loadPricingConfig(pricingPath = DEFAULT_PRICING_PATH) {
     const fallback = {
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: getLocalDateStr(),
         currency: 'USD',
         brlRate: 5.5,
         monthlyBudgetUsd: 0,
@@ -44,7 +48,7 @@ function savePricingConfig(updates = {}, pricingPath = DEFAULT_PRICING_PATH) {
     const current = loadPricingConfig(pricingPath);
     const next = {
         ...current,
-        updatedAt: new Date().toISOString().slice(0, 10)
+        updatedAt: getLocalDateStr()
     };
 
     if (updates.brlRate !== undefined) {

@@ -268,6 +268,97 @@ function readAllRecords(telemetryDir = DEFAULT_TELEMETRY_DIR) {
     return records;
 }
 
+function resolveTimeZone(tz) {
+    const candidate = typeof tz === 'string' ? tz.trim() : '';
+    if (candidate && candidate.length <= 64) {
+        try {
+            new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+            return candidate;
+        } catch (_) {}
+    }
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch (_) {
+        return 'UTC';
+    }
+}
+
+function getDatePartsInTz(dateInput, timeZone) {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return null;
+    const tz = resolveTimeZone(timeZone);
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23'
+        }).formatToParts(d);
+        const map = {};
+        for (const p of parts) {
+            if (p.type !== 'literal') map[p.type] = p.value;
+        }
+        return {
+            year: map.year,
+            month: map.month,
+            day: map.day,
+            hour: Number(map.hour) || 0,
+            minute: Number(map.minute) || 0,
+            second: Number(map.second) || 0
+        };
+    } catch (_) {
+        return {
+            year: String(d.getFullYear()),
+            month: String(d.getMonth() + 1).padStart(2, '0'),
+            day: String(d.getDate()).padStart(2, '0'),
+            hour: d.getHours(),
+            minute: d.getMinutes(),
+            second: d.getSeconds()
+        };
+    }
+}
+
+function formatDateKeyInTz(dateInput, timeZone) {
+    const p = getDatePartsInTz(dateInput, timeZone);
+    return p ? `${p.year}-${p.month}-${p.day}` : '';
+}
+
+function formatMonthKeyInTz(dateInput, timeZone) {
+    const p = getDatePartsInTz(dateInput, timeZone);
+    return p ? `${p.year}-${p.month}` : '';
+}
+
+function formatTzOffsetLabel(timeZone, refDate = new Date()) {
+    const tz = resolveTimeZone(timeZone);
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            timeZoneName: 'shortOffset'
+        }).formatToParts(refDate);
+        const tzPart = parts.find(p => p.type === 'timeZoneName');
+        if (tzPart && tzPart.value) {
+            return tzPart.value.replace(/^GMT/, 'UTC');
+        }
+    } catch (_) {}
+    return 'UTC';
+}
+
+function getStartOfTodayMsInTz(timeZone, nowMs = Date.now()) {
+    const tz = resolveTimeZone(timeZone);
+    const p = getDatePartsInTz(nowMs, tz);
+    if (!p) {
+        const d = new Date(nowMs);
+        d.setHours(0, 0, 0, 0);
+        return d.getTime();
+    }
+    const elapsedTodayMs = ((p.hour * 3600) + (p.minute * 60) + p.second) * 1000 + (nowMs % 1000);
+    return nowMs - elapsedTodayMs;
+}
+
 function parsePeriodDays(period) {
     const p = String(period || '30d').toLowerCase().trim();
     if (p === 'today' || p === '1d') return 1;
@@ -279,13 +370,11 @@ function parsePeriodDays(period) {
     return m ? parseInt(m[1], 10) : 30;
 }
 
-function getPeriodWindow(period) {
+function getPeriodWindow(period, timeZone) {
     const p = String(period || '30d').toLowerCase().trim();
     const now = Date.now();
     if (p === 'today') {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const cutoffMs = startOfToday.getTime();
+        const cutoffMs = getStartOfTodayMsInTz(timeZone, now);
         return { days: 1, cutoffMs, prevCutoffMs: cutoffMs - 86400 * 1000 };
     }
     const days = parsePeriodDays(p);
@@ -297,13 +386,15 @@ function getPeriodWindow(period) {
 /**
  * Agrega resumo completo para o Painel de Economia & Consumo de IA
  */
-function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, options = {}) {
+function getSummary({ period = '30d', project = 'all', provider = 'all', tz = '' } = {}, options = {}) {
     const telemetryDir = options.telemetryDir || DEFAULT_TELEMETRY_DIR;
     const pricingPath = options.pricingPath || aiPricing.DEFAULT_PRICING_PATH;
     const pricingCfg = aiPricing.loadPricingConfig(pricingPath);
     const allRecords = readAllRecords(telemetryDir);
+    const timeZone = resolveTimeZone(tz || options.timeZone);
+    const timeZoneOffset = formatTzOffsetLabel(timeZone);
 
-    const { days, cutoffMs, prevCutoffMs } = getPeriodWindow(period);
+    const { days, cutoffMs, prevCutoffMs } = getPeriodWindow(period, timeZone);
 
     // Lista de projetos e provedores disponíveis para filtros
     const projectsSet = new Set();
@@ -325,17 +416,15 @@ function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, 
     let todayCostUsd = 0;
     let monthCostUsd = 0;
 
-    const startOfTodayLocal = new Date();
-    startOfTodayLocal.setHours(0, 0, 0, 0);
-    const startOfTodayMs = startOfTodayLocal.getTime();
-    const nowLocal = new Date();
-    const monthPrefix = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}`;
+    const nowMs = Date.now();
+    const startOfTodayMs = getStartOfTodayMsInTz(timeZone, nowMs);
+    const todayPrefix = formatDateKeyInTz(nowMs, timeZone);
+    const monthPrefix = formatMonthKeyInTz(nowMs, timeZone);
 
     for (const r of allRecords) {
         const tsMs = Date.parse(r.ts || '') || 0;
-        const rDate = tsMs ? new Date(tsMs) : null;
-        const monthStr = rDate
-            ? `${rDate.getFullYear()}-${String(rDate.getMonth() + 1).padStart(2, '0')}`
+        const monthStr = tsMs
+            ? formatMonthKeyInTz(tsMs, timeZone)
             : (r.ts || '').slice(0, 7);
 
         if (r.kind === 'call' && r.status === 'ok') {
@@ -408,7 +497,8 @@ function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, 
     };
 
     for (const r of currentRecords) {
-        const day = (r.ts || '').slice(0, 10) || todayPrefix;
+        const tsMs = Date.parse(r.ts || '') || 0;
+        const day = (tsMs ? formatDateKeyInTz(tsMs, timeZone) : (r.ts || '').slice(0, 10)) || todayPrefix;
         const dayBucket = ensureDay(day);
 
         if (r.kind === 'call') {
@@ -491,6 +581,8 @@ function getSummary({ period = '30d', project = 'all', provider = 'all' } = {}, 
 
     return {
         period,
+        timeZone,
+        timeZoneOffset,
         filters: {
             project,
             provider,
@@ -555,17 +647,18 @@ function round6(n) {
 /**
  * Exporta registros filtrados em CSV limpo (zero prompts/código)
  */
-function exportCsv({ period = '30d', project = 'all', provider = 'all' } = {}, options = {}) {
-    const summary = getSummary({ period, project, provider }, options);
+function exportCsv({ period = '30d', project = 'all', provider = 'all', tz = '' } = {}, options = {}) {
+    const timeZone = resolveTimeZone(tz || options.timeZone);
+    const summary = getSummary({ period, project, provider, tz: timeZone }, options);
     const header = [
-        'timestamp', 'kind', 'strategy', 'confidence', 'provider', 'model',
+        'timestamp', 'local_date', 'timezone', 'kind', 'strategy', 'confidence', 'provider', 'model',
         'stage', 'project', 'input_tokens', 'output_tokens', 'total_or_saved_tokens',
         'cost_or_saved_usd', 'status', 'error_code', 'rule_id'
     ].join(',');
 
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const allRecords = readAllRecords(options.telemetryDir || DEFAULT_TELEMETRY_DIR);
-    const { days, cutoffMs } = getPeriodWindow(period);
+    const { days, cutoffMs } = getPeriodWindow(period, timeZone);
 
     const rows = [header];
     for (const r of allRecords) {
@@ -574,8 +667,11 @@ function exportCsv({ period = '30d', project = 'all', provider = 'all' } = {}, o
         if (project && project !== 'all' && r.project !== project) continue;
         if (provider && provider !== 'all' && r.provider !== String(provider).toLowerCase()) continue;
 
+        const localDate = tsMs ? formatDateKeyInTz(tsMs, timeZone) : (r.ts || '').slice(0, 10);
         rows.push([
             esc(r.ts),
+            esc(localDate),
+            esc(timeZone),
             esc(r.kind),
             esc(r.strategy || r.recoveryType || ''),
             esc(r.confidence || ''),
@@ -597,6 +693,10 @@ function exportCsv({ period = '30d', project = 'all', provider = 'all' } = {}, o
 
 module.exports = {
     DEFAULT_TELEMETRY_DIR,
+    resolveTimeZone,
+    formatDateKeyInTz,
+    formatMonthKeyInTz,
+    formatTzOffsetLabel,
     setOnEventListener,
     recordAiCall,
     recordSaving,

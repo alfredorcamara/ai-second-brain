@@ -14605,6 +14605,14 @@ async function showUsageView() {
     await loadAndRenderUsageDashboard();
 }
 
+function getClientTimeZone() {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch (_) {
+        return '';
+    }
+}
+
 async function loadAndRenderUsageDashboard() {
     const container = document.getElementById('usageDashboardContainer');
     if (!container) return;
@@ -14615,10 +14623,12 @@ async function loadAndRenderUsageDashboard() {
     }
 
     try {
+        const clientTz = getClientTimeZone();
         const qs = new URLSearchParams({
             period: usageUiState.period,
             project: usageUiState.project,
-            provider: usageUiState.provider
+            provider: usageUiState.provider,
+            ...(clientTz ? { tz: clientTz } : {})
         }).toString();
 
         const [sumRes, balRes] = await Promise.all([
@@ -15222,7 +15232,10 @@ function renderUsageDashboard(summary, balance) {
         ${kpiHtml}
         <div class="usage-panel">
             <h3 class="usage-panel-title">
-                <span>📈 ${chartTitle}</span>
+                <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <span>📈 ${chartTitle}</span>
+                    ${summary.timeZone ? `<span style="font-size:11px;font-weight:500;color:#94a3b8;background:rgba(148,163,184,0.1);border:1px solid rgba(148,163,184,0.2);padding:2px 8px;border-radius:999px;" title="${escapeHtml((isEn ? 'Days are grouped automatically in your local timezone: ' : 'Os dias são agrupados automaticamente no seu fuso horário local: ') + summary.timeZone + (summary.timeZoneOffset ? ' (' + summary.timeZoneOffset + ')' : ''))}">🕒 ${isEn ? 'Local time' : 'Horário local'}${summary.timeZoneOffset ? ` (${escapeHtml(summary.timeZoneOffset)})` : ''}</span>` : ''}
+                </span>
                 ${helpBtn('chart', 'Entender este gráfico', 'Understand this chart')}
             </h3>
             ${buildDailySvgChart(summary.byDay, summary, isEn)}
@@ -15320,7 +15333,9 @@ function updateUsageMiniWidgetFromSummary(summary) {
 
 async function refreshUsageMiniWidget() {
     try {
-        const res = await fetch('/api/usage/summary?period=30d');
+        const clientTz = getClientTimeZone();
+        const miniQs = new URLSearchParams({ period: '30d', ...(clientTz ? { tz: clientTz } : {}) }).toString();
+        const res = await fetch(`/api/usage/summary?${miniQs}`);
         if (!res.ok) return;
         const summary = await res.json();
         if (summary && summary.success) {
@@ -15488,15 +15503,48 @@ function exportUsageCsvNow() {
         return;
     }
 
+    const clientTz = getClientTimeZone();
     const qs = new URLSearchParams({
         period: usageUiState.period,
         project: usageUiState.project,
-        provider: usageUiState.provider
+        provider: usageUiState.provider,
+        ...(clientTz ? { tz: clientTz } : {})
     }).toString();
     window.open(`/api/usage/export.csv?${qs}`, '_blank');
 }
 
+function syncHeroPortalLink() {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const links = document.querySelectorAll('.js-portal-link');
+    const href = isEn
+        ? 'https://alfredorcamara.github.io/ai-second-brain-site/?lang=en'
+        : 'https://alfredorcamara.github.io/ai-second-brain-site/';
+    const title = isEn ? 'Open Official Portal & Blog ↗' : 'Abrir Portal Oficial & Blog ↗';
+    links.forEach(el => {
+        el.href = href;
+        el.title = title;
+    });
+
+    const blogBase = isEn
+        ? 'https://alfredorcamara.github.io/ai-second-brain-site/blog/en/'
+        : 'https://alfredorcamara.github.io/ai-second-brain-site/blog/pt/';
+    document.querySelectorAll('.js-blog-label').forEach(el => {
+        el.textContent = isEn ? (el.dataset.en || el.textContent) : (el.dataset.pt || el.textContent);
+    });
+    document.querySelectorAll('.js-blog-link').forEach(el => {
+        const slug = isEn ? el.dataset.enSlug : el.dataset.ptSlug;
+        const label = isEn ? el.dataset.enText : el.dataset.ptText;
+        if (slug) el.href = blogBase + slug;
+        if (label) {
+            const span = el.querySelector('span');
+            if (span) span.textContent = label;
+            el.title = label + ' ↗';
+        }
+    });
+}
+
 window.onCockpitLanguageChanged = function onCockpitLanguageChanged() {
+    syncHeroPortalLink();
     if (window.VAULT && typeof window.VAULT._updateStatusBadge === 'function') {
         window.VAULT._updateStatusBadge();
     }
@@ -15549,3 +15597,5 @@ window.exportUsageCsvNow = exportUsageCsvNow;
 document.addEventListener('DOMContentLoaded', () => {
     setTimeout(refreshUsageMiniWidget, 900);
 });
+
+if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', syncHeroPortalLink); } else { syncHeroPortalLink(); }
