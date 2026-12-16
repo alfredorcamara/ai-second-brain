@@ -9,6 +9,7 @@
  */
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
@@ -21,6 +22,129 @@ const localeDocsManager = require('./scripts/locale-docs-manager');
 const { formatAiErrorResponse, resolveLang } = require('./scripts/ai-error-decision-provider');
 const usageLedger = require('./scripts/usage-ledger');
 const aiPricing = require('./scripts/ai-pricing');
+
+
+// ─── Hardened USD -> BRL Exchange Rate Fetcher (Zero SSRF, Zero Redirects, Strict Allowlist) ───
+const FX_ALLOWED_HOSTS = new Set([
+    'economia.awesomeapi.com.br',
+    'api.frankfurter.dev',
+    'open.er-api.com'
+]);
+const FX_PROVIDERS = Object.freeze([
+    {
+        name: 'AwesomeAPI',
+        url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL',
+        extract: (j) => Number(j && j.USDBRL && j.USDBRL.bid)
+    },
+    {
+        name: 'Frankfurter (BCE)',
+        url: 'https://api.frankfurter.dev/v1/latest?from=USD&to=BRL',
+        extract: (j) => Number(j && j.rates && j.rates.BRL)
+    },
+    {
+        name: 'ExchangeRate-API',
+        url: 'https://open.er-api.com/v6/latest/USD',
+        extract: (j) => Number(j && j.rates && j.rates.BRL)
+    }
+]);
+const FX_MAX_BYTES = 16 * 1024; // 16 KB hard cap (DoS defense)
+const FX_TIMEOUT_MS = 4500;     // 4.5s hard timeout per upstream
+const FX_CACHE_TTL_MS = 5 * 60 * 1000; // 5-min in-memory cache (anti-flood)
+let fxRateCache = null;
+
+function fetchSingleFxProvider(provider) {
+    return new Promise((resolve, reject) => {
+        let parsedUrl;
+        try {
+            parsedUrl = new URL(provider.url);
+        } catch (_) {
+            return reject(new Error('invalid_url'));
+        }
+        if (parsedUrl.protocol !== 'https:' || !FX_ALLOWED_HOSTS.has(parsedUrl.hostname)) {
+            return reject(new Error('blocked_host'));
+        }
+
+        let settled = false;
+        const done = (err, val) => {
+            if (settled) return;
+            settled = true;
+            if (err) reject(err);
+            else resolve(val);
+        };
+
+        const req = https.get({
+            hostname: parsedUrl.hostname,
+            path: parsedUrl.pathname + parsedUrl.search,
+            port: 443,
+            method: 'GET',
+            rejectUnauthorized: true,
+            headers: {
+                'Accept': 'application/json',
+                'User-Agent': 'AI-Second-Brain/1.6.2'
+            }
+        }, (res) => {
+            // Never follow redirects (blocks open-redirect SSRF)
+            if (res.statusCode !== 200) {
+                res.resume();
+                return done(new Error(`http_${res.statusCode}`));
+            }
+            const ctype = String(res.headers['content-type'] || '').toLowerCase();
+            if (!ctype.includes('application/json')) {
+                res.resume();
+                return done(new Error('invalid_content_type'));
+            }
+
+            let bytes = 0;
+            const chunks = [];
+            res.on('data', (chunk) => {
+                bytes += chunk.length;
+                if (bytes > FX_MAX_BYTES) {
+                    res.destroy();
+                    return done(new Error('payload_too_large'));
+                }
+                chunks.push(chunk);
+            });
+            res.on('end', () => {
+                try {
+                    const text = Buffer.concat(chunks).toString('utf8');
+                    const json = JSON.parse(text);
+                    const rawRate = provider.extract(json);
+                    if (!Number.isFinite(rawRate) || rawRate < 1.0 || rawRate > 30.0) {
+                        return done(new Error('out_of_bounds_rate'));
+                    }
+                    const rate = Math.round(rawRate * 100) / 100;
+                    done(null, { rate, source: provider.name, fetchedAt: new Date().toISOString() });
+                } catch (_) {
+                    done(new Error('invalid_json'));
+                }
+            });
+            res.on('error', () => done(new Error('stream_error')));
+        });
+
+        req.setTimeout(FX_TIMEOUT_MS, () => {
+            req.destroy();
+            done(new Error('timeout'));
+        });
+        req.on('error', () => done(new Error('network_error')));
+    });
+}
+
+async function getHardenedUsdBrlRate() {
+    const now = Date.now();
+    if (fxRateCache && (now - fxRateCache.ts) < FX_CACHE_TTL_MS) {
+        return { ...fxRateCache.data, cached: true };
+    }
+    for (const provider of FX_PROVIDERS) {
+        try {
+            const result = await fetchSingleFxProvider(provider);
+            fxRateCache = { ts: now, data: result };
+            return { ...result, cached: false };
+        } catch (err) {
+            console.warn(`⚠️ [FX] ${provider.name} falhou (${err && err.message ? err.message : 'erro'}), tentando fallback...`);
+        }
+    }
+    return null;
+}
 
 function getRequestLang(req, body) {
     const candidate = (body && body.lang) || (req && req.headers && req.headers['x-brain-lang']) || null;
@@ -2026,6 +2150,26 @@ External repository linked to AI Second Brain.
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/usage/fx-rate' && req.method === 'GET') {
+        try {
+            const fx = await getHardenedUsdBrlRate();
+            if (!fx) {
+                res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Não foi possível consultar a cotação agora (offline ou indisponível).' }));
+                return;
+            }
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify({ success: true, ...fx }));
+        } catch (_) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: 'Erro interno ao consultar cotação.' }));
         }
         return;
     }

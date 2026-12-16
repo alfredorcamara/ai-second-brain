@@ -9309,14 +9309,13 @@ async function renderProjectResearchTab() {
                 </div>
             `;
         } else {
-            html += `
-                <div class="rl-grid">
-                    ${currentResearchesList.map(r => renderResearchCardHtml(r)).join('')}
-                </div>
-            `;
+            html += renderResearchExplorerShellHtml();
         }
 
         container.innerHTML = html;
+        if (currentResearchesList.length > 0) {
+            updateResearchExplorerView();
+        }
 
     } catch (err) {
         console.error('Erro ao renderizar aba de pesquisa:', err);
@@ -9333,10 +9332,24 @@ async function renderProjectResearchTab() {
 /**
  * Renderiza o HTML de um Card de Pesquisa individual com as 5 melhorias visuais
  */
-function renderResearchCardHtml(r) {
+const rlExplorerState = {
+    viewMode: (function () {
+        try {
+            const saved = localStorage.getItem('asb_research_view_mode');
+            return saved === 'list' ? 'list' : 'cards';
+        } catch (_) { return 'cards'; }
+    })(),
+    query: '',
+    status: 'all',
+    layer: 'all',
+    sort: 'recent'
+};
+
+function getResearchItemInfo(r) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
     const meta = r.meta || {};
     const topic = r.topic || meta.topic || r.slug;
-    const definition = r.definition || meta.definition || 'Sem definição cadastrada.';
+    const definition = r.definition || meta.definition || (isEn ? 'No definition set.' : 'Sem definição cadastrada.');
     const history = meta.definitionHistory || [];
     const versionNum = history.length > 0 ? history.length : 1;
     const knowledgeCount = (r.knowledgeFiles || []).length;
@@ -9346,108 +9359,388 @@ function renderResearchCardHtml(r) {
     const isFailed = r.status === 'failed';
     const isPartial = isFailed || (r.status !== 'completed' && diskSubtopicDocs > 0 && (plannedSubtopics === 0 || diskSubtopicDocs < plannedSubtopics));
     const totalDocs = diskSubtopicDocs + (r.hasOverview ? 1 : 0);
-    const sizeFormatted = r.totalSizeKb && parseFloat(r.totalSizeKb) > 0 ? `${r.totalSizeKb} KB` : '0 KB';
+    const sizeNum = parseFloat(r.totalSizeKb) || 0;
+    const sizeFormatted = sizeNum > 0 ? `${r.totalSizeKb} KB` : '0 KB';
+    const statusKey = r.status === 'completed' ? 'completed' : (isPartial ? 'partial' : 'active');
+    const progressPct = r.status === 'completed'
+        ? 100
+        : (plannedSubtopics > 0 ? Math.min(99, Math.round((diskSubtopicDocs / plannedSubtopics) * 100)) : (diskSubtopicDocs > 0 ? 50 : 0));
 
-    const statusBadgeClass = r.status === 'completed' ? 'completed' : (isPartial ? 'partial' : '');
-    const statusBadgeText = r.status === 'completed'
-        ? '✓ Concluído'
-        : (isPartial
-            ? `⚠️ Parcial${plannedSubtopics > 0 ? ` (${diskSubtopicDocs}/${plannedSubtopics})` : ''}`
-            : '🟢 Ativo');
-    const primaryActionIcon = r.status === 'completed' ? '🔄' : '▶️';
-    const primaryActionLabel = r.status === 'completed'
-        ? 'Recalcular / Atualizar'
-        : (isPartial ? 'Retomar Pesquisa' : 'Pesquisar Agora');
+    const statusBadgeClass = statusKey === 'completed' ? 'completed' : (statusKey === 'partial' ? 'partial' : '');
+    const statusBadgeText = statusKey === 'completed'
+        ? (isEn ? '✓ Done' : '✓ Concluído')
+        : (statusKey === 'partial'
+            ? `⚠️ ${isEn ? 'Partial' : 'Parcial'}${plannedSubtopics > 0 ? ` (${diskSubtopicDocs}/${plannedSubtopics})` : ''}`
+            : (isEn ? '🟢 Active' : '🟢 Ativo'));
+
+    const primaryActionIcon = statusKey === 'completed' ? '🔄' : '▶️';
+    const primaryActionLabel = statusKey === 'completed'
+        ? (isEn ? 'Update' : 'Atualizar')
+        : (statusKey === 'partial' ? (isEn ? 'Resume' : 'Retomar') : (isEn ? 'Run Now' : 'Pesquisar'));
+
+    const updatedMs = Date.parse(meta.updatedAt || meta.createdAt || r.updatedAt || '') || 0;
+
+    return {
+        isEn, meta, topic, definition, versionNum,
+        knowledgeCount, actionableCount, diskSubtopicDocs, plannedSubtopics,
+        isFailed, isPartial, totalDocs, sizeNum, sizeFormatted,
+        statusKey, statusBadgeClass, statusBadgeText, progressPct,
+        primaryActionIcon, primaryActionLabel, updatedMs
+    };
+}
+
+function getFilteredResearchesList() {
+    const q = (rlExplorerState.query || '').trim().toLowerCase();
+    const list = (currentResearchesList || []).filter(r => {
+        const info = getResearchItemInfo(r);
+        if (rlExplorerState.status !== 'all' && info.statusKey !== rlExplorerState.status) return false;
+        if (rlExplorerState.layer === 'knowledge' && info.knowledgeCount === 0) return false;
+        if (rlExplorerState.layer === 'actionable' && info.actionableCount === 0) return false;
+        if (rlExplorerState.layer === 'empty' && info.totalDocs > 0) return false;
+        if (q) {
+            const subtopicsText = ((info.meta.subtopics || []).map(s => s.title || s.slug || '').join(' '));
+            const filesText = [...(r.knowledgeFiles || []), ...(r.actionableFiles || [])].join(' ');
+            const haystack = `${info.topic} ${r.slug} ${info.definition} ${subtopicsText} ${filesText}`.toLowerCase();
+            if (!haystack.includes(q)) return false;
+        }
+        return true;
+    });
+
+    list.sort((a, b) => {
+        const ia = getResearchItemInfo(a);
+        const ib = getResearchItemInfo(b);
+        switch (rlExplorerState.sort) {
+            case 'name-asc':
+                return ia.topic.localeCompare(ib.topic, undefined, { sensitivity: 'base' });
+            case 'docs-desc':
+                return ib.totalDocs - ia.totalDocs || ia.topic.localeCompare(ib.topic);
+            case 'size-desc':
+                return ib.sizeNum - ia.sizeNum || ia.topic.localeCompare(ib.topic);
+            case 'partial-first': {
+                const rank = k => (k === 'partial' ? 0 : k === 'active' ? 1 : 2);
+                return rank(ia.statusKey) - rank(ib.statusKey) || ib.updatedMs - ia.updatedMs;
+            }
+            case 'recent':
+            default:
+                return ib.updatedMs - ia.updatedMs || ia.topic.localeCompare(ib.topic);
+        }
+    });
+    return list;
+}
+
+function renderResearchExplorerShellHtml() {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const total = currentResearchesList.length;
+    const isList = rlExplorerState.viewMode === 'list';
 
     return `
-        <div class="rl-card" id="card-research-${escapeHtml(r.slug)}">
-            <!-- Melhoria 3: Barra Neon de Progresso Vivo (Shimmer) -->
-            <div class="rl-card-shimmer-bar" id="shimmer-research-${escapeHtml(r.slug)}"></div>
-
-            <div>
-                <div class="rl-card-top">
-                    <div class="rl-card-title-wrap">
-                        <div class="rl-card-icon">🔬</div>
-                        <div class="rl-card-title-text">
-                            <h3 class="rl-card-title">${escapeHtml(topic)}</h3>
-                            <span class="rl-card-slug" title="projects/${escapeHtml(currentProject)}/RESEARCH/${escapeHtml(r.slug)}">projects/${escapeHtml(currentProject)}/RESEARCH/${escapeHtml(r.slug)}</span>
-                        </div>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-                        <span class="rl-card-status-badge ${statusBadgeClass}" id="status-badge-${escapeHtml(r.slug)}" ${isPartial ? 'style="background:rgba(245,158,11,0.14);border-color:rgba(245,158,11,0.45);color:#fbbf24;"' : ''}>${statusBadgeText}</span>
-                        <!-- Melhoria 5: Lixeira discreta com hover seguro e alerta -->
-                        <button class="btn-rl-del" title="Excluir este laboratório de pesquisa e seus arquivos" onclick="confirmDeleteResearchLab('${escapeHtml(r.slug)}', '${escapeHtml(topic).replace(/'/g, "\\'")}')">🗑️</button>
+        <div class="rl-explorer-bar">
+            <div class="rl-explorer-top">
+                <div class="rl-search-wrap">
+                    <span class="rl-search-icon">🔍</span>
+                    <input type="text" id="rlSearchInput" class="rl-search-input"
+                        value="${escapeHtml(rlExplorerState.query)}"
+                        placeholder="${isEn ? 'Search by topic, prompt, subtopic or file... (Press / to focus)' : 'Buscar por tema, prompt, subtópico ou arquivo... (Pressione / para focar)'}"
+                        oninput="onResearchSearchInput(this.value)" autocomplete="off" spellcheck="false">
+                    <button type="button" id="rlSearchClear" class="rl-search-clear" onclick="onResearchSearchInput('')" style="display:${rlExplorerState.query ? 'inline-flex' : 'none'};" title="${isEn ? 'Clear search' : 'Limpar busca'}">✕</button>
+                    <kbd class="rl-search-kbd">/</kbd>
+                </div>
+                <div class="rl-explorer-right">
+                    <span id="rlExplorerCount" class="rl-explorer-count"></span>
+                    <div class="rl-view-toggle" role="group" aria-label="${isEn ? 'View mode' : 'Modo de visualização'}">
+                        <button type="button" id="rlBtnViewCards" class="rl-view-btn ${!isList ? 'active' : ''}" onclick="setResearchViewMode('cards')" title="${isEn ? 'Cards view' : 'Visualização em Cards'}">⊞ ${isEn ? 'Cards' : 'Cards'}</button>
+                        <button type="button" id="rlBtnViewList" class="rl-view-btn ${isList ? 'active' : ''}" onclick="setResearchViewMode('list')" title="${isEn ? 'Compact list view' : 'Visualização em Lista Compacta'}">☰ ${isEn ? 'List' : 'Lista'}</button>
                     </div>
                 </div>
+            </div>
+            <div class="rl-explorer-filters">
+                <label class="rl-filter-group">
+                    <span class="rl-filter-lbl">🚦 ${isEn ? 'STATUS' : 'STATUS'}</span>
+                    <select id="rlFilterStatus" class="rl-filter-select" onchange="onResearchFilterChange('status', this.value)">
+                        <option value="all" ${rlExplorerState.status === 'all' ? 'selected' : ''}>${isEn ? `All Status (${total})` : `Todos os Status (${total})`}</option>
+                        <option value="completed" ${rlExplorerState.status === 'completed' ? 'selected' : ''}>${isEn ? '✓ Done' : '✓ Concluído'}</option>
+                        <option value="partial" ${rlExplorerState.status === 'partial' ? 'selected' : ''}>${isEn ? '⚠️ Partial' : '⚠️ Parcial'}</option>
+                        <option value="active" ${rlExplorerState.status === 'active' ? 'selected' : ''}>${isEn ? '🟢 Active' : '🟢 Ativo'}</option>
+                    </select>
+                </label>
+                <label class="rl-filter-group">
+                    <span class="rl-filter-lbl">📚 ${isEn ? 'LAYERS' : 'CAMADAS'}</span>
+                    <select id="rlFilterLayer" class="rl-filter-select" onchange="onResearchFilterChange('layer', this.value)">
+                        <option value="all" ${rlExplorerState.layer === 'all' ? 'selected' : ''}>${isEn ? 'All Layers' : 'Todas as Camadas'}</option>
+                        <option value="knowledge" ${rlExplorerState.layer === 'knowledge' ? 'selected' : ''}>${isEn ? '📘 With knowledge/' : '📘 Com knowledge/'}</option>
+                        <option value="actionable" ${rlExplorerState.layer === 'actionable' ? 'selected' : ''}>${isEn ? '🛠️ With actionable/' : '🛠️ Com actionable/'}</option>
+                        <option value="empty" ${rlExplorerState.layer === 'empty' ? 'selected' : ''}>${isEn ? 'No files yet' : 'Sem arquivos ainda'}</option>
+                    </select>
+                </label>
+                <label class="rl-filter-group">
+                    <span class="rl-filter-lbl">⇅ ${isEn ? 'SORT' : 'ORDENAR'}</span>
+                    <select id="rlFilterSort" class="rl-filter-select" onchange="onResearchFilterChange('sort', this.value)">
+                        <option value="recent" ${rlExplorerState.sort === 'recent' ? 'selected' : ''}>${isEn ? 'Most recent' : 'Mais recentes'}</option>
+                        <option value="name-asc" ${rlExplorerState.sort === 'name-asc' ? 'selected' : ''}>${isEn ? 'Name (A → Z)' : 'Nome (A → Z)'}</option>
+                        <option value="docs-desc" ${rlExplorerState.sort === 'docs-desc' ? 'selected' : ''}>${isEn ? 'Most files' : 'Mais arquivos'}</option>
+                        <option value="size-desc" ${rlExplorerState.sort === 'size-desc' ? 'selected' : ''}>${isEn ? 'Largest size (KB)' : 'Maior tamanho (KB)'}</option>
+                        <option value="partial-first" ${rlExplorerState.sort === 'partial-first' ? 'selected' : ''}>${isEn ? 'Partial first' : 'Parciais primeiro'}</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div id="rlExplorerItems"></div>
+    `;
+}
 
-                <!-- Prompt Vivo Box -->
-                <div class="rl-card-prompt-box">
-                    <div class="rl-card-prompt-header">
-                        <span class="rl-prompt-vivo-tag">
-                            <span>✨ Prompt Vivo</span>
-                            <span class="rl-version-pill">v${versionNum}</span>
+function onResearchSearchInput(val) {
+    rlExplorerState.query = val || '';
+    const input = document.getElementById('rlSearchInput');
+    if (input && input.value !== rlExplorerState.query) input.value = rlExplorerState.query;
+    const clearBtn = document.getElementById('rlSearchClear');
+    if (clearBtn) clearBtn.style.display = rlExplorerState.query ? 'inline-flex' : 'none';
+    updateResearchExplorerView();
+}
+
+function onResearchFilterChange(key, val) {
+    rlExplorerState[key] = val;
+    updateResearchExplorerView();
+}
+
+function setResearchViewMode(mode) {
+    rlExplorerState.viewMode = mode === 'list' ? 'list' : 'cards';
+    try { localStorage.setItem('asb_research_view_mode', rlExplorerState.viewMode); } catch (_) {}
+    const btnC = document.getElementById('rlBtnViewCards');
+    const btnL = document.getElementById('rlBtnViewList');
+    if (btnC) btnC.classList.toggle('active', rlExplorerState.viewMode === 'cards');
+    if (btnL) btnL.classList.toggle('active', rlExplorerState.viewMode === 'list');
+    updateResearchExplorerView();
+}
+
+function clearResearchFilters() {
+    rlExplorerState.query = '';
+    rlExplorerState.status = 'all';
+    rlExplorerState.layer = 'all';
+    const inp = document.getElementById('rlSearchInput');
+    if (inp) inp.value = '';
+    const clr = document.getElementById('rlSearchClear');
+    if (clr) clr.style.display = 'none';
+    const st = document.getElementById('rlFilterStatus');
+    if (st) st.value = 'all';
+    const ly = document.getElementById('rlFilterLayer');
+    if (ly) ly.value = 'all';
+    updateResearchExplorerView();
+}
+
+function updateResearchExplorerView() {
+    const itemsEl = document.getElementById('rlExplorerItems');
+    if (!itemsEl) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const total = currentResearchesList.length;
+    const filtered = getFilteredResearchesList();
+
+    const countEl = document.getElementById('rlExplorerCount');
+    if (countEl) {
+        if (filtered.length === total) {
+            countEl.innerHTML = isEn
+                ? `Total: <strong>${total}</strong> ${total === 1 ? 'research lab' : 'research labs'}`
+                : `Total de <strong>${total}</strong> ${total === 1 ? 'pesquisa' : 'pesquisas'}`;
+        } else {
+            countEl.innerHTML = isEn
+                ? `Showing <strong>${filtered.length}</strong> of <strong>${total}</strong>`
+                : `Exibindo <strong>${filtered.length}</strong> de <strong>${total}</strong>`;
+        }
+    }
+
+    if (filtered.length === 0) {
+        itemsEl.innerHTML = `
+            <div class="rl-no-results">
+                <div style="font-size:28px; margin-bottom:8px;">🔎</div>
+                <div style="font-weight:700; color:#e2e8f0; margin-bottom:4px;">${isEn ? 'No research labs match your filters' : 'Nenhuma pesquisa encontrada com esses filtros'}</div>
+                <div style="font-size:13px; color:#94a3b8; margin-bottom:14px;">${isEn ? 'Try another term or reset the active filters.' : 'Tente outro termo ou limpe os filtros ativos.'}</div>
+                <button type="button" class="btn btn-secondary" onclick="clearResearchFilters()">${isEn ? 'Clear filters' : 'Limpar filtros'}</button>
+            </div>
+        `;
+        return;
+    }
+
+    if (rlExplorerState.viewMode === 'list') {
+        itemsEl.innerHTML = `
+            <div class="rl-list">
+                ${filtered.map(r => renderResearchListRowHtml(r)).join('')}
+            </div>
+        `;
+    } else {
+        itemsEl.innerHTML = `
+            <div class="rl-grid rl-grid-clean">
+                ${filtered.map(r => renderResearchCardHtml(r)).join('')}
+            </div>
+        `;
+    }
+}
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement && document.activeElement.isContentEditable)) return;
+    const rlInput = document.getElementById('rlSearchInput');
+    if (rlInput && rlInput.offsetParent !== null) {
+        e.preventDefault();
+        rlInput.focus();
+    }
+});
+
+function stripMarkdownPreview(text) {
+    return String(text || '')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/__(.*?)__/g, '$1')
+        .replace(/\*(.*?)\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^\s*[-*>]\s+/gm, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * Renderiza o HTML de um Card Clean de Pesquisa
+ */
+function renderResearchCardHtml(r) {
+    const info = getResearchItemInfo(r);
+    const safeSlug = escapeHtml(r.slug);
+    const safeTopic = escapeHtml(info.topic);
+    const safeTopicJs = safeTopic.replace(/'/g, "\\'");
+    const cleanDef = stripMarkdownPreview(info.definition);
+    const safeDef = escapeHtml(cleanDef);
+    const safeDefJs = safeDef.replace(/'/g, "\\'");
+    const fullPath = `projects/${escapeHtml(currentProject)}/RESEARCH/${safeSlug}`;
+    const openPrimaryDoc = r.hasOverview ? `openOverviewDoc('${safeSlug}')` : `openDecomposeModal('${safeSlug}')`;
+
+    const statusLabelClean = info.statusKey === 'completed'
+        ? (info.isEn ? 'Completed' : 'Concluído')
+        : (info.statusKey === 'partial'
+            ? `${info.isEn ? 'Partial' : 'Parcial'}${info.plannedSubtopics > 0 ? ` · ${info.diskSubtopicDocs}/${info.plannedSubtopics}` : ''}`
+            : (info.isEn ? 'Active' : 'Ativo'));
+
+    const ctaSymbol = info.statusKey === 'completed' ? '↻' : '▶';
+
+    return `
+        <div class="rl-card rl-card-clean rl-state-${info.statusKey}" id="card-research-${safeSlug}">
+            <div class="rl-card-shimmer-bar" id="shimmer-research-${safeSlug}"></div>
+
+            <div class="rl-clean-body">
+                <h3 class="rl-clean-title" onclick="${openPrimaryDoc}" title="${safeTopic} — ${fullPath}">${safeTopic}</h3>
+                <p class="rl-clean-desc" title="${safeDef}">${safeDef}</p>
+
+                <div class="rl-telemetry-row">
+                    <div class="rl-telemetry-left">
+                        <span class="rl-status-pill ${info.statusKey}" id="status-badge-${safeSlug}">
+                            <span class="rl-status-led"></span>
+                            <span>${statusLabelClean}</span>
                         </span>
-                        <button class="btn-rl-action" style="padding: 2px 7px; font-size:10px;" onclick="openPromptVivoModal('${escapeHtml(r.slug)}')">
-                            ✏️ Ajustar
+                        <button type="button" class="rl-ver-tag" onclick="openPromptVivoModal('${safeSlug}')" title="${info.isEn ? 'Open Live Prompt history & editor' : 'Abrir histórico e editor do Prompt Vivo'}">
+                            Prompt v${info.versionNum}
                         </button>
                     </div>
-                    <div class="rl-card-prompt-text" title="${escapeHtml(definition)}">
-                        ${escapeHtml(definition)}
-                    </div>
+                    ${info.isPartial && info.plannedSubtopics > 0
+                        ? `<span class="rl-telemetry-pct">${info.progressPct}%</span>`
+                        : (info.statusKey === 'completed' ? `<span class="rl-telemetry-indexed">100%</span>` : '')}
                 </div>
 
-                <!-- Camadas de Arquivos Interativas -->
-                <div class="rl-card-layers">
-                    <div class="rl-layer-chip knowledge" onclick="openDecomposeModal('${escapeHtml(r.slug)}')" style="cursor: pointer;" title="Clique para explorar os ${knowledgeCount} arquivos conceituais em knowledge/">
-                        <span class="rl-layer-chip-icon">📘</span>
-                        <div>
-                            <div class="rl-layer-chip-count">${knowledgeCount}</div>
-                            <div class="rl-layer-chip-label">knowledge/</div>
-                        </div>
+                ${info.isPartial && info.plannedSubtopics > 0 ? `
+                    <div class="rl-clean-progress" title="${info.diskSubtopicDocs}/${info.plannedSubtopics} ${info.isEn ? 'subtopics generated' : 'subtópicos gerados'}">
+                        <div class="rl-clean-progress-track"><div class="rl-clean-progress-fill" style="width:${info.progressPct}%"></div></div>
                     </div>
-                    <div class="rl-layer-chip actionable" onclick="openDecomposeModal('${escapeHtml(r.slug)}')" style="cursor: pointer;" title="Clique para explorar as ${actionableCount} especificações práticas em actionable/">
-                        <span class="rl-layer-chip-icon">🛠️</span>
-                        <div>
-                            <div class="rl-layer-chip-count">${actionableCount}</div>
-                            <div class="rl-layer-chip-label">actionable/</div>
-                        </div>
-                    </div>
-                </div>
+                ` : ''}
 
-                <!-- Melhoria 2: Badge de Volume Total & Métricas Consolidadas -->
-                <div class="rl-card-metrics-strip">
-                    <span class="rl-metric-pill" title="Total de documentos técnicos gerados no disco">
-                        <span class="rl-pill-dot ${totalDocs > 0 ? 'green' : ''}"></span>
-                        <strong>${totalDocs}</strong> ${totalDocs === 1 ? 'arquivo gerado' : 'arquivos gerados'}
-                    </span>
-                    <span class="rl-metric-pill" title="Tamanho total em disco">
-                        💾 <strong>${sizeFormatted}</strong>
-                    </span>
-                    ${r.status === 'completed' ? `<span class="rl-metric-pill success" title="Todos os arquivos foram compilados e estão prontos no disco">✨ 100% Indexado</span>` : ''}
+                <div class="rl-clean-metrics">
+                    <button type="button" class="rl-metric-link" onclick="openDecomposeModal('${safeSlug}')" title="${info.isEn ? `Explore ${info.knowledgeCount} conceptual docs in knowledge/` : `Explorar ${info.knowledgeCount} arquivos em knowledge/`}">
+                        <span class="rl-m-dot blue"></span><strong>${info.knowledgeCount}</strong> Knowledge
+                    </button>
+                    <span class="rl-clean-metric-sep">·</span>
+                    <button type="button" class="rl-metric-link" onclick="openDecomposeModal('${safeSlug}')" title="${info.isEn ? `Explore ${info.actionableCount} practical specs in actionable/` : `Explorar ${info.actionableCount} specs em actionable/`}">
+                        <span class="rl-m-dot emerald"></span><strong>${info.actionableCount}</strong> Actionable
+                    </button>
+                    <span class="rl-clean-metric-sep">·</span>
+                    <span class="rl-clean-metric-meta" title="${info.isEn ? 'Total files and disk size' : 'Total de arquivos e tamanho em disco'}">${info.totalDocs} docs · ${info.sizeFormatted}</span>
                 </div>
             </div>
 
-            <!-- Ações do Card (Grid Harmônico e Proporcional com Melhoria 1: Acentos Temáticos) -->
-            <div class="rl-card-actions">
-                <button class="btn-rl-action primary" onclick="startResearchExecution('${escapeHtml(r.slug)}')">
-                    <span>${primaryActionIcon}</span> ${primaryActionLabel}
-                </button>
-                <button class="btn-rl-action btn-rl-subtopics" onclick="openDecomposeModal('${escapeHtml(r.slug)}')" title="Ver estrutura detalhada de subtópicos e arquivos">
-                    <span>🧩</span> Subtópicos & Arquivos
-                </button>
-                <!-- Melhoria 4: Mini Preview ao passar o mouse em OVERVIEW.md -->
-                <button class="btn-rl-action btn-rl-overview" 
-                        onclick="openOverviewDoc('${escapeHtml(r.slug)}')" 
-                        onmouseenter="showOverviewPreview(event, '${escapeHtml(r.slug)}', '${escapeHtml(topic).replace(/'/g, "\\'")}', '${escapeHtml(definition).replace(/'/g, "\\'")}', ${knowledgeCount}, ${actionableCount}, '${sizeFormatted}')"
+            <div class="rl-clean-footer">
+                <div class="rl-clean-footer-left">
+                    <button type="button" class="rl-foot-icon" onclick="openPromptVivoModal('${safeSlug}')" title="${info.isEn ? 'Tune Live Prompt' : 'Ajustar Prompt Vivo'}">✏️</button>
+                    <button type="button" class="rl-foot-icon" onclick="openDecomposeModal('${safeSlug}')" title="${info.isEn ? 'Subtopics & Files' : 'Subtópicos & Arquivos'}">🧩</button>
+                    <button type="button" class="rl-foot-icon"
+                        onclick="openOverviewDoc('${safeSlug}')"
+                        onmouseenter="showOverviewPreview(event, '${safeSlug}', '${safeTopicJs}', '${safeDefJs}', ${info.knowledgeCount}, ${info.actionableCount}, '${info.sizeFormatted}')"
                         onmouseleave="hideOverviewPreview()"
-                        title="Abrir documento mestre OVERVIEW.md">
-                    <span>📄</span> OVERVIEW.md
+                        title="${info.isEn ? 'Open OVERVIEW.md' : 'Abrir OVERVIEW.md'}">📄</button>
+                    <button type="button" class="rl-foot-icon" onclick="switchProjectTab('graph')" title="${info.isEn ? 'View in 3D Neural Graph' : 'Ver no Grafo Neural 3D'}">🔮</button>
+                    <button type="button" class="rl-foot-icon" onclick="openResearchFolderInExplorer('${safeSlug}')" title="${info.isEn ? 'Open folder in Explorer' : 'Abrir pasta no Explorer'}">📂</button>
+                    <span class="rl-foot-divider" aria-hidden="true"></span>
+                    <button type="button" class="rl-foot-icon danger" onclick="confirmDeleteResearchLab('${safeSlug}', '${safeTopicJs}')" title="${info.isEn ? 'Delete research lab' : 'Excluir laboratório de pesquisa'}">🗑️</button>
+                </div>
+                <button type="button" class="rl-foot-cta ${info.isPartial ? 'resume' : ''}" onclick="startResearchExecution('${safeSlug}')">
+                    <span class="rl-cta-sym">${ctaSymbol}</span> ${info.primaryActionLabel}
                 </button>
-                <button class="btn-rl-action btn-rl-graph" onclick="switchProjectTab('graph')" title="Visualizar este laboratório orbitando o projeto no Grafo Neural 3D">
-                    <span>🔮</span> Grafo Neural
-                </button>
-                <button class="btn-rl-action btn-rl-folder" onclick="openResearchFolderInExplorer('${escapeHtml(r.slug)}')" title="Abrir pasta física da pesquisa no Windows Explorer">
-                    <span>📂</span> Abrir Pasta
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Renderiza uma linha da Lista Compacta de Pesquisas
+ */
+function renderResearchListRowHtml(r) {
+    const info = getResearchItemInfo(r);
+    const safeSlug = escapeHtml(r.slug);
+    const safeTopic = escapeHtml(info.topic);
+    const safeTopicJs = safeTopic.replace(/'/g, "\\'");
+    const cleanDef = stripMarkdownPreview(info.definition);
+    const safeDef = escapeHtml(cleanDef);
+    const safeDefJs = safeDef.replace(/'/g, "\\'");
+    const fullPath = `projects/${escapeHtml(currentProject)}/RESEARCH/${safeSlug}`;
+    const openPrimaryDoc = r.hasOverview ? `openOverviewDoc('${safeSlug}')` : `openDecomposeModal('${safeSlug}')`;
+
+    const statusLabelClean = info.statusKey === 'completed'
+        ? (info.isEn ? 'Completed' : 'Concluído')
+        : (info.statusKey === 'partial'
+            ? `${info.isEn ? 'Partial' : 'Parcial'}${info.plannedSubtopics > 0 ? ` · ${info.diskSubtopicDocs}/${info.plannedSubtopics}` : ''}`
+            : (info.isEn ? 'Active' : 'Ativo'));
+
+    const ctaSymbol = info.statusKey === 'completed' ? '↻' : '▶';
+
+    return `
+        <div class="rl-list-row rl-state-${info.statusKey}" id="card-research-${safeSlug}">
+            <div class="rl-card-shimmer-bar" id="shimmer-research-${safeSlug}"></div>
+            <div class="rl-row-main"
+                onclick="${openPrimaryDoc}"
+                onmouseenter="showOverviewPreview(event, '${safeSlug}', '${safeTopicJs}', '${safeDefJs}', ${info.knowledgeCount}, ${info.actionableCount}, '${info.sizeFormatted}')"
+                onmouseleave="hideOverviewPreview()"
+                title="${safeTopic} — ${fullPath}">
+                <div class="rl-row-text">
+                    <div class="rl-row-title">${safeTopic}</div>
+                    <div class="rl-row-desc" title="${safeDef}">${safeDef}</div>
+                </div>
+            </div>
+            <div class="rl-row-ver-col">
+                <button type="button" class="rl-ver-tag rl-ver-tag-sm" onclick="openPromptVivoModal('${safeSlug}')" title="${info.isEn ? 'Edit Live Prompt' : 'Ajustar Prompt Vivo'}">v${info.versionNum}</button>
+            </div>
+            <div class="rl-row-status">
+                <span class="rl-status-pill ${info.statusKey}" id="status-badge-${safeSlug}">
+                    <span class="rl-status-led"></span>
+                    <span>${statusLabelClean}</span>
+                </span>
+            </div>
+            <div class="rl-row-metrics" title="${info.isEn ? 'Knowledge / Actionable / Size' : 'Knowledge / Actionable / Tamanho'}">
+                <span class="rl-row-m-item"><span class="rl-m-dot blue"></span><strong>${info.knowledgeCount}</strong></span>
+                <span class="rl-row-m-item"><span class="rl-m-dot emerald"></span><strong>${info.actionableCount}</strong></span>
+                <span class="rl-row-size">${info.sizeFormatted}</span>
+            </div>
+            <div class="rl-row-actions">
+                <button type="button" class="rl-foot-icon" onclick="openPromptVivoModal('${safeSlug}')" title="${info.isEn ? 'Tune Live Prompt' : 'Ajustar Prompt Vivo'}">✏️</button>
+                <button type="button" class="rl-foot-icon" onclick="openDecomposeModal('${safeSlug}')" title="${info.isEn ? 'Subtopics & Files' : 'Subtópicos & Arquivos'}">🧩</button>
+                <button type="button" class="rl-foot-icon" onclick="switchProjectTab('graph')" title="${info.isEn ? '3D Neural Graph' : 'Grafo Neural 3D'}">🔮</button>
+                <button type="button" class="rl-foot-icon" onclick="openResearchFolderInExplorer('${safeSlug}')" title="${info.isEn ? 'Open folder' : 'Abrir pasta'}">📂</button>
+                <span class="rl-foot-divider" aria-hidden="true"></span>
+                <button type="button" class="rl-foot-icon danger" onclick="confirmDeleteResearchLab('${safeSlug}', '${safeTopicJs}')" title="${info.isEn ? 'Delete research lab' : 'Excluir laboratório'}">🗑️</button>
+                <button type="button" class="rl-foot-cta rl-row-cta ${info.isPartial ? 'resume' : ''}" onclick="startResearchExecution('${safeSlug}')">
+                    <span class="rl-cta-sym">${ctaSymbol}</span> ${info.primaryActionLabel}
                 </button>
             </div>
         </div>
@@ -9885,6 +10178,363 @@ async function submitCreateResearch(e) {
     }
 }
 
+const pvModalState = {
+    history: [],
+    pendingSuggestion: null,
+    activeTab: 'current',
+    expanded: false,
+    previewIdx: -1
+};
+
+function updatePvWordStats() {
+    const el = document.getElementById('pvWordStats');
+    const ta = document.getElementById('pvTextarea');
+    if (!el || !ta) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const text = (ta.value || '').trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    const chars = text.length;
+    el.textContent = isEn
+        ? `${words} words · ${chars} chars`
+        : `${words} palavras · ${chars} caracteres`;
+}
+
+function togglePromptVivoExpand() {
+    const card = document.getElementById('pvModalCard');
+    const btn = document.getElementById('btnPvExpand');
+    if (!card) return;
+    pvModalState.expanded = !pvModalState.expanded;
+    card.classList.toggle('pv-expanded', pvModalState.expanded);
+    if (btn) {
+        const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+        btn.textContent = pvModalState.expanded
+            ? (isEn ? '🗗 Collapse' : '🗗 Reduzir')
+            : (isEn ? '⛶ Expand' : '⛶ Expandir');
+    }
+}
+
+function formatCompactPvDate(ts) {
+    if (!ts) return '';
+    try {
+        const d = new Date(ts);
+        if (Number.isNaN(d.getTime())) return '';
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return `${dd}/${mm} ${hh}:${mi}`;
+    } catch (_) { return ''; }
+}
+
+function renderPvHistoryChips() {
+    const timelineList = document.getElementById('pvTimelineList');
+    if (!timelineList) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const rev = pvModalState.history.slice().reverse();
+
+    if (rev.length === 0) {
+        timelineList.innerHTML = `<span class="pv-ver-chip current">● v1 · ${isEn ? 'Initial' : 'Inicial'}</span>`;
+        return;
+    }
+
+    timelineList.innerHTML = rev.map((h, idx) => {
+        const ver = h.version || (rev.length - idx);
+        const isCurrent = idx === 0;
+        const isSelected = pvModalState.previewIdx === idx;
+        const dateStr = formatCompactPvDate(h.timestamp);
+        return `
+            <button type="button" class="pv-ver-chip ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}"
+                onclick="previewPvHistoryVersion(${idx})"
+                title="${isEn ? 'Click to preview version' : 'Clique para visualizar a versão'} v${ver}">
+                <span>${isCurrent ? '● ' : ''}v${ver}${isCurrent ? (isEn ? ' · Current' : ' · Atual') : ''}</span>
+                ${!isCurrent && dateStr ? `<span class="pv-ver-chip-date">${dateStr}</span>` : ''}
+            </button>
+        `;
+    }).join('');
+}
+
+function previewPvHistoryVersion(revIdx) {
+    const rev = pvModalState.history.slice().reverse();
+    const item = rev[revIdx];
+    const box = document.getElementById('pvVersionPreview');
+    const titleEl = document.getElementById('pvVersionPreviewTitle');
+    const textEl = document.getElementById('pvVersionPreviewText');
+    const restoreBtn = document.getElementById('btnPvRestoreVer');
+    if (!item || !box) return;
+
+    if (pvModalState.previewIdx === revIdx) {
+        closePvHistoryPreview();
+        return;
+    }
+
+    pvModalState.previewIdx = revIdx;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const ver = item.version || (rev.length - revIdx);
+    const fullDate = item.timestamp ? new Date(item.timestamp).toLocaleString(isEn ? 'en-US' : 'pt-BR') : '';
+    if (titleEl) titleEl.textContent = `${isEn ? 'Version' : 'Versão'} ${ver}${fullDate ? ` · ${fullDate}` : ''}`;
+    const itemText = item.text || item.definition || '';
+    if (textEl) textEl.textContent = itemText || (isEn ? '(Empty version)' : '(Versão sem texto)');
+    if (restoreBtn) {
+        restoreBtn.style.display = revIdx === 0 ? 'none' : 'inline-flex';
+        restoreBtn.textContent = isEn ? '↺ Restore this version' : '↺ Restaurar esta versão';
+    }
+    box.style.display = 'block';
+    renderPvHistoryChips();
+}
+
+function closePvHistoryPreview() {
+    pvModalState.previewIdx = -1;
+    const box = document.getElementById('pvVersionPreview');
+    if (box) box.style.display = 'none';
+    renderPvHistoryChips();
+}
+
+function restorePvHistoryVersion() {
+    const rev = pvModalState.history.slice().reverse();
+    const item = rev[pvModalState.previewIdx];
+    const ta = document.getElementById('pvTextarea');
+    if (!item || !ta) return;
+    discardPvAiRefinement(true);
+    const itemText = (item.text || item.definition || '').trim();
+    if (!itemText) {
+        const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+        showToast(isEn ? 'This historical version has no saved text.' : 'Esta versão histórica não possui texto salvo.', 'warning');
+        return;
+    }
+    ta.value = itemText;
+    updatePvWordStats();
+    closePvHistoryPreview();
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    showSecondBrainToast(isEn ? '↺ Version restored into editor (click Save to persist).' : '↺ Versão restaurada no editor (clique em Salvar para gravar).');
+}
+
+function computeWordDiffHtml(oldText, newText) {
+    const tok = (s) => String(s || '').match(/\S+|\s+/g) || [];
+    const a = tok(oldText);
+    const b = tok(newText);
+
+    // Fallback para textos gigantes (>2200 tokens): diff por linha
+    if (a.length * b.length > 1800000) {
+        const la = String(oldText || '').split('\n');
+        const lb = String(newText || '').split('\n');
+        const setA = new Set(la.map(x => x.trim()).filter(Boolean));
+        const setB = new Set(lb.map(x => x.trim()).filter(Boolean));
+        const leftHtml = la.map(l => !l.trim() || setB.has(l.trim()) ? escapeHtml(l) : `<mark class="pv-diff-del">${escapeHtml(l)}</mark>`).join('\n');
+        const rightHtml = lb.map(l => !l.trim() || setA.has(l.trim()) ? escapeHtml(l) : `<mark class="pv-diff-add">${escapeHtml(l)}</mark>`).join('\n');
+        return { leftHtml, rightHtml };
+    }
+
+    const n = a.length, m = b.length;
+    const dp = new Uint16Array((n + 1) * (m + 1));
+    const stride = m + 1;
+    for (let i = n - 1; i >= 0; i--) {
+        const row = i * stride;
+        const nextRow = (i + 1) * stride;
+        for (let j = m - 1; j >= 0; j--) {
+            if (a[i] === b[j]) {
+                dp[row + j] = dp[nextRow + j + 1] + 1;
+            } else {
+                const down = dp[nextRow + j];
+                const right = dp[row + j + 1];
+                dp[row + j] = down >= right ? down : right;
+            }
+        }
+    }
+
+    const leftParts = [];
+    const rightParts = [];
+    let i = 0, j = 0;
+    const pushPart = (arr, type, val) => {
+        if (arr.length && arr[arr.length - 1].type === type) {
+            arr[arr.length - 1].val += val;
+        } else {
+            arr.push({ type, val });
+        }
+    };
+
+    while (i < n && j < m) {
+        if (a[i] === b[j]) {
+            pushPart(leftParts, 'eq', a[i]);
+            pushPart(rightParts, 'eq', b[j]);
+            i++; j++;
+        } else if (dp[(i + 1) * stride + j] >= dp[i * stride + j + 1]) {
+            pushPart(leftParts, 'del', a[i]);
+            i++;
+        } else {
+            pushPart(rightParts, 'add', b[j]);
+            j++;
+        }
+    }
+    while (i < n) { pushPart(leftParts, 'del', a[i++]); }
+    while (j < m) { pushPart(rightParts, 'add', b[j++]); }
+
+    const renderParts = (parts, cls) => parts.map(p => {
+        const safe = escapeHtml(p.val);
+        if (p.type === 'eq' || !p.val.trim()) return safe;
+        return `<mark class="${cls}">${safe}</mark>`;
+    }).join('');
+
+    return {
+        leftHtml: renderParts(leftParts, 'pv-diff-del'),
+        rightHtml: renderParts(rightParts, 'pv-diff-add')
+    };
+}
+
+function renderPvCompareDiff() {
+    const curText = document.getElementById('pvTextarea')?.value || '';
+    const sugText = pvModalState.pendingSuggestion || '';
+    const cmpCur = document.getElementById('pvCompareCurrent');
+    const cmpDiff = document.getElementById('pvCompareDiffView');
+    const cmpTa = document.getElementById('pvCompareSuggested');
+    const toggleBtn = document.getElementById('btnPvToggleCompareEdit');
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+
+    const { leftHtml, rightHtml } = computeWordDiffHtml(curText, sugText);
+    if (cmpCur) cmpCur.innerHTML = leftHtml;
+    if (cmpDiff) cmpDiff.innerHTML = rightHtml;
+    if (cmpTa) cmpTa.value = sugText;
+
+    const editing = !!pvModalState.compareEditMode;
+    if (cmpDiff) cmpDiff.style.display = editing ? 'none' : 'block';
+    if (cmpTa) cmpTa.style.display = editing ? 'block' : 'none';
+    if (toggleBtn) {
+        toggleBtn.textContent = editing
+            ? (isEn ? '✨ View Highlights' : '✨ Ver Destaques')
+            : (isEn ? '✏️ Edit' : '✏️ Editar');
+    }
+}
+
+function togglePvCompareEditMode() {
+    pvModalState.compareEditMode = !pvModalState.compareEditMode;
+    renderPvCompareDiff();
+}
+
+function setPvActiveTab(tab) {
+    pvModalState.activeTab = tab;
+    const paneCur = document.getElementById('pvPaneCurrent');
+    const paneSug = document.getElementById('pvPaneSuggested');
+    const paneCmp = document.getElementById('pvPaneCompare');
+    const tabCur = document.getElementById('pvTabCurrent');
+    const tabSug = document.getElementById('pvTabSuggested');
+    const tabCmp = document.getElementById('pvTabCompare');
+
+    if (paneCur) paneCur.style.display = tab === 'current' ? 'flex' : 'none';
+    if (paneSug) paneSug.style.display = tab === 'suggested' ? 'flex' : 'none';
+    if (paneCmp) paneCmp.style.display = tab === 'compare' ? 'grid' : 'none';
+
+    if (tabCur) tabCur.classList.toggle('active', tab === 'current');
+    if (tabSug) tabSug.classList.toggle('active', tab === 'suggested');
+    if (tabCmp) tabCmp.classList.toggle('active', tab === 'compare');
+
+    if (tab === 'compare') {
+        pvModalState.compareEditMode = false;
+        renderPvCompareDiff();
+    } else if (tab === 'suggested') {
+        const sugTa = document.getElementById('pvSuggestedTextarea');
+        if (sugTa) sugTa.value = pvModalState.pendingSuggestion || '';
+    }
+}
+
+function syncPvSuggestedFromTab(val) {
+    pvModalState.pendingSuggestion = val;
+    const cmpSug = document.getElementById('pvCompareSuggested');
+    if (cmpSug && cmpSug.value !== val) cmpSug.value = val;
+}
+
+function syncPvSuggestedFromCompare(val) {
+    pvModalState.pendingSuggestion = val;
+    const sugTa = document.getElementById('pvSuggestedTextarea');
+    if (sugTa && sugTa.value !== val) sugTa.value = val;
+}
+
+function formatPlainPromptText(raw) {
+    return String(raw || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+        .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+        .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/__(.*?)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^(\s*)\*\s+/gm, '$1- ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+function showPvAiReviewState(refinedText) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const curText = (document.getElementById('pvTextarea')?.value || '').trim();
+    const cleanRefined = formatPlainPromptText(refinedText);
+    pvModalState.pendingSuggestion = cleanRefined;
+    refinedText = cleanRefined;
+
+    const tabsBar = document.getElementById('pvRefineTabsBar');
+    const approvalBar = document.getElementById('pvApprovalBar');
+    const deltaEl = document.getElementById('pvRefineDelta');
+    const sugTa = document.getElementById('pvSuggestedTextarea');
+    const cmpCur = document.getElementById('pvCompareCurrent');
+    const cmpSug = document.getElementById('pvCompareSuggested');
+    const submitBtn = document.getElementById('btnSubmitPv');
+    const statusEl = document.getElementById('pvModalStatus');
+
+    if (sugTa) sugTa.value = refinedText;
+    if (cmpCur) cmpCur.textContent = curText;
+    if (cmpSug) cmpSug.value = refinedText;
+
+    const curWords = curText ? curText.split(/\s+/).length : 0;
+    const newWords = refinedText.trim() ? refinedText.trim().split(/\s+/).length : 0;
+    const diff = newWords - curWords;
+    if (deltaEl) {
+        const sign = diff >= 0 ? '+' : '';
+        deltaEl.textContent = isEn ? `${sign}${diff} words` : `${sign}${diff} palavras`;
+    }
+
+    if (tabsBar) tabsBar.style.display = 'flex';
+    if (approvalBar) approvalBar.style.display = 'flex';
+    if (submitBtn) submitBtn.disabled = true;
+    if (statusEl) {
+        statusEl.innerHTML = isEn
+            ? '<span class="status-dot" style="background:#10b981;"></span> Approve or discard the AI suggestion before saving'
+            : '<span class="status-dot" style="background:#10b981;"></span> Aprove ou descarte a sugestão da IA antes de salvar';
+    }
+
+    // Abre direto em ✨ Sugestão da IA, deixando o usuário alternar para ◫ Comparar Lado a Lado ou 📄 Texto Atual
+    setPvActiveTab('suggested');
+}
+
+function approvePvAiRefinement() {
+    const ta = document.getElementById('pvTextarea');
+    if (ta && pvModalState.pendingSuggestion !== null) {
+        ta.value = pvModalState.pendingSuggestion;
+    }
+    discardPvAiRefinement(true);
+    updatePvWordStats();
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    showSecondBrainToast(isEn ? '✓ AI refinement approved! Click Save to create the new version.' : '✓ Refinamento aprovado! Clique em Salvar para gravar a nova versão.');
+}
+
+function discardPvAiRefinement(silent) {
+    pvModalState.pendingSuggestion = null;
+    const tabsBar = document.getElementById('pvRefineTabsBar');
+    const approvalBar = document.getElementById('pvApprovalBar');
+    const submitBtn = document.getElementById('btnSubmitPv');
+    const statusEl = document.getElementById('pvModalStatus');
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+
+    if (tabsBar) tabsBar.style.display = 'none';
+    if (approvalBar) approvalBar.style.display = 'none';
+    if (submitBtn) submitBtn.disabled = false;
+    if (statusEl) {
+        statusEl.innerHTML = isEn
+            ? '<span class="status-dot snapshot"></span> Ready to save new version'
+            : '<span class="status-dot snapshot"></span> Pronto para salvar nova versão';
+    }
+    setPvActiveTab('current');
+    if (!silent) {
+        showSecondBrainToast(isEn ? 'Suggestion discarded. Original text preserved.' : 'Sugestão descartada. Texto original mantido.');
+    }
+}
+
 /**
  * Abre o modal de Prompt Vivo para ajustar briefing e ver histórico
  */
@@ -9902,7 +10552,8 @@ function openPromptVivoModal(slug) {
     const meta = research.meta || {};
     const topic = research.topic || meta.topic || slug;
     const currentDef = research.definition || meta.definition || '';
-    const history = meta.definitionHistory || [];
+    pvModalState.history = meta.definitionHistory || [];
+    pvModalState.previewIdx = -1;
 
     const titleEl = document.getElementById('pvModalTitle');
     if (titleEl) titleEl.textContent = `Evolução: ${topic}`;
@@ -9910,27 +10561,10 @@ function openPromptVivoModal(slug) {
     const textarea = document.getElementById('pvTextarea');
     if (textarea) textarea.value = currentDef;
 
-    // Renderiza a timeline de histórico
-    const timelineList = document.getElementById('pvTimelineList');
-    if (timelineList) {
-        if (history.length === 0) {
-            timelineList.innerHTML = `
-                <div style="font-size:12px; color:var(--text-tertiary);">
-                    Esta pesquisa ainda está na versão inicial (v1).
-                </div>
-            `;
-        } else {
-            timelineList.innerHTML = history.slice().reverse().map(h => `
-                <div class="pv-timeline-item">
-                    <div class="pv-timeline-top">
-                        <span class="pv-timeline-ver">Versão ${h.version || 1}</span>
-                        <span class="pv-timeline-date">${h.timestamp ? new Date(h.timestamp).toLocaleString('pt-BR') : 'Data não informada'}</span>
-                    </div>
-                    <div class="pv-timeline-text">${escapeHtml(h.definition || '')}</div>
-                </div>
-            `).join('');
-        }
-    }
+    discardPvAiRefinement(true);
+    closePvHistoryPreview();
+    renderPvHistoryChips();
+    updatePvWordStats();
 
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
@@ -9951,19 +10585,19 @@ function handlePromptVivoBackdropClick(e) {
 }
 
 /**
- * Refina a definição atual no modal de Prompt Vivo com IA
+ * Refina a definição atual no modal de Prompt Vivo com IA (com aprovação humana antes de aplicar)
  */
 async function triggerPvAiRefine() {
     const textarea = document.getElementById('pvTextarea');
     const promptText = (textarea?.value || '').trim();
     const btn = document.getElementById('btnPvAiRefine');
-    const statusEl = document.getElementById('pvModalStatus');
 
     if (!promptText) return;
 
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
     if (btn) {
         btn.classList.add('loading');
-        btn.querySelector('span:nth-child(2)').textContent = 'Refinando...';
+        btn.querySelector('span:nth-child(2)').textContent = isEn ? 'Refining...' : 'Refinando...';
         btn.querySelector('.ai-spinner').style.display = 'inline-block';
     }
 
@@ -9996,9 +10630,9 @@ async function triggerPvAiRefine() {
         }
         const data = await res.json();
 
-        if (textarea && data.refinedPrompt) {
-            textarea.value = data.refinedPrompt;
-            showSecondBrainToast('✨ Definição refinada pela IA com sucesso!');
+        if (data.refinedPrompt) {
+            showPvAiReviewState(data.refinedPrompt);
+            showSecondBrainToast(isEn ? '✨ AI suggestion ready for review!' : '✨ Sugestão da IA pronta para revisão!');
         }
     } catch (err) {
         const friendly = normalizeClientAiError(err);
@@ -10009,7 +10643,7 @@ async function triggerPvAiRefine() {
     } finally {
         if (btn) {
             btn.classList.remove('loading');
-            btn.querySelector('span:nth-child(2)').textContent = 'Refinar com IA';
+            btn.querySelector('span:nth-child(2)').textContent = isEn ? 'Refine with AI' : 'Refinar com IA';
             btn.querySelector('.ai-spinner').style.display = 'none';
         }
     }
@@ -14541,6 +15175,8 @@ const usageUiState = {
     period: '30d',
     project: 'all',
     provider: 'all',
+    feedFilter: 'all',
+    feedLimit: 15,
     currency: (typeof localStorage !== 'undefined' && localStorage.getItem('asb-usage-currency') === 'BRL') ? 'BRL' : 'USD',
     lastSummary: null,
     lastBalance: null,
@@ -14574,7 +15210,32 @@ function toggleUsageCurrency() {
 
 function setUsageFilter(key, value) {
     usageUiState[key] = value;
+    usageUiState.feedLimit = 15;
     loadAndRenderUsageDashboard();
+}
+
+function resetUsageFilters() {
+    usageUiState.period = '30d';
+    usageUiState.project = 'all';
+    usageUiState.provider = 'all';
+    usageUiState.feedFilter = 'all';
+    usageUiState.feedLimit = 15;
+    loadAndRenderUsageDashboard();
+}
+
+function setUsageFeedFilter(filter) {
+    usageUiState.feedFilter = filter || 'all';
+    usageUiState.feedLimit = 15;
+    if (usageUiState.lastSummary) {
+        renderUsageDashboard(usageUiState.lastSummary, usageUiState.lastBalance);
+    }
+}
+
+function showMoreUsageFeed() {
+    usageUiState.feedLimit = (usageUiState.feedLimit || 15) + 20;
+    if (usageUiState.lastSummary) {
+        renderUsageDashboard(usageUiState.lastSummary, usageUiState.lastBalance);
+    }
 }
 
 async function showUsageView() {
@@ -14720,43 +15381,108 @@ function humanizeStrategyShort(strategy, isEn) {
     return map[strategy] || strategy;
 }
 
-function showUsageHelpDialog(title, lines) {
+function formatUsageHelpInline(raw) {
+    let html = escapeHtml(String(raw || ''));
+    html = html.replace(/\`([^\`]+)\`/g, '<code class="usage-help-code">$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong style="color:#f8fafc;">$1</strong>');
+    return html;
+}
+
+function showUsageHelpDialog(title, lines, subtitle = '') {
     const isEn = getActiveCockpitLang() === 'en';
     const existing = document.getElementById('usageHelpModal');
     if (existing) existing.remove();
 
-    const itemsHtml = (Array.isArray(lines) ? lines : String(lines || '').split('\n'))
-        .map(line => line.trim())
+    const rawItems = Array.isArray(lines) ? lines : String(lines || '').split('\n');
+    const itemsHtml = rawItems
         .filter(Boolean)
-        .map(line => {
-            const clean = line.replace(/^[•\-]\s*/, '');
-            const colonIdx = clean.indexOf(':');
-            if (colonIdx > 0 && colonIdx < 48) {
-                const head = clean.slice(0, colonIdx + 1);
-                const rest = clean.slice(colonIdx + 1).trim();
-                return `<li style="margin-bottom:10px; line-height:1.55;"><strong style="color:#f8fafc;">${escapeHtml(head)}</strong> <span style="color:#cbd5e1;">${escapeHtml(rest)}</span></li>`;
+        .map(item => {
+            if (typeof item === 'object' && item !== null) {
+                const icon = item.icon || '💡';
+                const tagHtml = item.tag
+                    ? `<span class="usage-help-tag ${escapeHtml(item.tagTone || '')}">${escapeHtml(item.tag)}</span>`
+                    : '';
+                const noteHtml = item.note
+                    ? `<div class="usage-help-note">${formatUsageHelpInline(item.note)}</div>`
+                    : '';
+                return `
+                    <div class="usage-help-item">
+                        <div class="usage-help-icon" aria-hidden="true">${escapeHtml(icon)}</div>
+                        <div class="usage-help-body">
+                            <div class="usage-help-head">
+                                <span class="usage-help-item-title">${escapeHtml(item.title || '')}</span>
+                                ${tagHtml}
+                            </div>
+                            <p class="usage-help-desc">${formatUsageHelpInline(item.desc || '')}</p>
+                            ${noteHtml}
+                        </div>
+                    </div>
+                `;
             }
-            return `<li style="margin-bottom:10px; line-height:1.55; color:#cbd5e1;">${escapeHtml(clean)}</li>`;
+            const clean = String(item).trim().replace(/^[•\-]\s*/, '');
+            const colonIdx = clean.indexOf(':');
+            if (colonIdx > 0 && colonIdx < 90) {
+                let head = clean.slice(0, colonIdx).trim();
+                const rest = clean.slice(colonIdx + 1).trim();
+                const iconMatch = head.match(/^([\p{Emoji_Presentation}\p{Extended_Pictographic}\u2600-\u27BF]+(?:\uFE0F|\u200D[\p{Emoji_Presentation}\p{Extended_Pictographic}]+)*)\s+(.*)$/u);
+                const icon = iconMatch ? iconMatch[1] : '•';
+                const titleText = iconMatch ? iconMatch[2] : head;
+                return `
+                    <div class="usage-help-item">
+                        <div class="usage-help-icon" aria-hidden="true">${escapeHtml(icon)}</div>
+                        <div class="usage-help-body">
+                            <div class="usage-help-head">
+                                <span class="usage-help-item-title">${escapeHtml(titleText)}</span>
+                            </div>
+                            <p class="usage-help-desc">${formatUsageHelpInline(rest)}</p>
+                        </div>
+                    </div>
+                `;
+            }
+            return `
+                <div class="usage-help-item">
+                    <div class="usage-help-icon" aria-hidden="true">💡</div>
+                    <div class="usage-help-body">
+                        <p class="usage-help-desc">${formatUsageHelpInline(clean)}</p>
+                    </div>
+                </div>
+            `;
         }).join('');
+
+    const cleanTitle = String(title || '').replace(/^❓\s*/, '');
+    const closeModal = () => {
+        const el = document.getElementById('usageHelpModal');
+        if (el) el.remove();
+        document.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+    document.addEventListener('keydown', onEsc);
 
     const overlay = document.createElement('div');
     overlay.id = 'usageHelpModal';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(6px);z-index:10095;display:flex;align-items:center;justify-content:center;padding:16px;';
-    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+    overlay.className = 'usage-help-overlay';
+    overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
     overlay.innerHTML = `
-        <div role="dialog" aria-modal="true" style="background:#0f172a;border:1px solid rgba(148,163,184,0.3);border-radius:14px;max-width:540px;width:100%;padding:22px 24px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.16);">
-                <h3 style="margin:0;font-size:16px;font-weight:800;color:#f8fafc;">${escapeHtml(title)}</h3>
-                <button type="button" onclick="document.getElementById('usageHelpModal')?.remove()" aria-label="${isEn ? 'Close' : 'Fechar'}" style="background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer;padding:2px 6px;">✕</button>
+        <div role="dialog" aria-modal="true" class="usage-help-dialog">
+            <div class="usage-help-header">
+                <div>
+                    <div class="usage-help-kicker">${isEn ? 'QUICK GUIDE · AI ECONOMY' : 'GUIA RÁPIDO · ECONOMIA DE IA'}</div>
+                    <h3 class="usage-help-title">${escapeHtml(cleanTitle)}</h3>
+                    ${subtitle ? `<p class="usage-help-subtitle">${escapeHtml(subtitle)}</p>` : ''}
+                </div>
+                <button type="button" class="usage-help-close" aria-label="${isEn ? 'Close' : 'Fechar'}">✕</button>
             </div>
-            <ul style="margin:0;padding-left:18px;font-size:13px;list-style:disc;">
+            <div class="usage-help-list">
                 ${itemsHtml}
-            </ul>
-            <div style="display:flex;justify-content:flex-end;margin-top:16px;">
-                <button type="button" class="usage-btn accent" onclick="document.getElementById('usageHelpModal')?.remove()">${isEn ? 'Got it' : 'Entendi'}</button>
+            </div>
+            <div class="usage-help-footer">
+                <span class="usage-help-hint">${isEn ? 'Press Esc to close' : 'Pressione Esc para fechar'}</span>
+                <button type="button" class="usage-btn accent usage-help-ok">${isEn ? 'Got it' : 'Entendi'}</button>
             </div>
         </div>
     `;
+    overlay.querySelector('.usage-help-close').onclick = closeModal;
+    overlay.querySelector('.usage-help-ok').onclick = closeModal;
     document.body.appendChild(overlay);
 }
 
@@ -14764,97 +15490,163 @@ function openUsageSectionHelp(sectionId) {
     const isEn = getActiveCockpitLang() === 'en';
     const guides = {
         kpis: {
-            title: isEn ? '❓ Understanding the Top Metrics' : '❓ Como entender os indicadores principais',
+            title: isEn ? 'Understanding the Top Metrics' : 'Como entender os indicadores principais',
+            subtitle: isEn ? 'Exact provider counts combined with conservative savings estimates.' : 'Medições exatas retornadas pelo provedor combinadas com estimativas conservadoras de economia.',
             body: isEn ? [
-                '🔥 Consumed (🟢 Measured): Exact token count returned by your AI provider. Input = text sent (prompt + project context); Output = text written by the AI (usually 2x–5x more expensive per token than input).',
-                '💵 Estimated Cost (🟡 Ref.): Calculated as (Input × input price + Output × output price) using the editable table in config/ai-pricing.json. Local Ollama and :free models are always $0.00.',
-                '💚 Saved (🟢 Measured + 🟡 Estimated): Tokens you did NOT have to pay for thanks to Response Cache, Research Lab file reuse, JEV local decisions, and Surgical Context.',
-                '⚡ Brain Efficiency: Percentage of total tokens avoided: Saved ÷ (Consumed + Saved). Higher means less spend for the same engineering output.'
+                { icon: '🔥', title: 'Consumed', tag: '🟢 Measured', tagTone: 'ok', desc: 'Exact token count returned by your AI provider. **Input** = prompt + context sent; **Output** = text generated by the AI (usually 2x–5x pricier per token).' },
+                { icon: '💵', title: 'Estimated Cost', tag: '🟡 Reference', tagTone: 'warn', desc: 'Calculated as (Input × input price + Output × output price) using the editable table in `config/ai-pricing.json`. Local Ollama and `:free` models are always $0.00.' },
+                { icon: '💚', title: 'Saved', tag: '🟢 + 🟡', tagTone: 'ok', desc: 'Tokens you did **not** have to pay for thanks to Response Cache, Research Lab file reuse, JEV local decisions, and Surgical Context.' },
+                { icon: '⚡', title: 'Brain Efficiency', desc: 'Share of total tokens avoided: **Saved ÷ (Consumed + Saved)**. Higher means less spend for the same engineering output.' }
             ] : [
-                '🔥 Consumido (🟢 Medido): Total exato de tokens informado pelo seu provedor de IA. Entrada = texto enviado (prompt + contexto); Saída = texto gerado pela IA (geralmente 2x a 5x mais caro por token do que a entrada).',
-                '💵 Custo Estimado (🟡 Est.): Calculado como (Entrada × preço de entrada + Saída × preço de saída) usando a tabela editável em config/ai-pricing.json. Ollama local e modelos :free são sempre R$ 0,00 / US$ 0,00.',
-                '💚 Economizado (🟢 Medido + 🟡 Estimado): Tokens que você NÃO precisou pagar graças ao Cache de respostas, Reaproveitamento no Research Lab, Decisões locais JEV e Contexto cirúrgico.',
-                '⚡ Eficiência do Cérebro: Percentual do volume total que foi evitado: Economizado ÷ (Consumido + Economizado). Quanto maior, menos você gasta para entregar o mesmo resultado.'
+                { icon: '🔥', title: 'Consumido', tag: '🟢 Medido', tagTone: 'ok', desc: 'Total exato de tokens informado pelo seu provedor de IA. **Entrada** = prompt + contexto enviados; **Saída** = texto gerado pela IA (geralmente 2x a 5x mais caro por token).' },
+                { icon: '💵', title: 'Custo Estimado', tag: '🟡 Referência', tagTone: 'warn', desc: 'Calculado com a tabela editável em `config/ai-pricing.json`. Modelos locais no Ollama e modelos `:free` aparecem sempre como **R$ 0,00 / US$ 0,00**.' },
+                { icon: '💚', title: 'Economizado', tag: '🟢 + 🟡', tagTone: 'ok', desc: 'Tokens que você **não precisou pagar** graças ao Cache de respostas, Reaproveitamento no Research Lab, Decisões locais JEV e Contexto cirúrgico.' },
+                { icon: '⚡', title: 'Eficiência do Cérebro', desc: 'Percentual do volume total evitado: **Economizado ÷ (Consumido + Economizado)**. Quanto maior, menos você gasta para entregar o mesmo resultado.' }
             ]
         },
         chart: {
-            title: isEn ? '❓ Reading the Consumption vs. Savings Chart' : '❓ Como ler o gráfico Consumo vs. Economia',
+            title: isEn ? 'Consumption vs. Savings Chart' : 'Como ler o gráfico Consumo vs. Economia',
+            subtitle: isEn ? 'Compare what you paid against what the Brain avoided day by day.' : 'Compare o que foi pago com o que o Cérebro evitou gastar no seu fuso horário local.',
             body: isEn ? [
-                '🔵 Blue (Consumed): Tokens actually sent to and generated by AI providers.',
-                '🟢 Green (Saved): Tokens avoided via Cache, File Reuse, JEV, and Surgical Context.',
-                '📊 Adaptive view (1–2 days): Displays a full-width proportional bar so you immediately see the split between paid and avoided tokens.',
-                '📈 Daily timeline (3+ days): Automatically switches to daily bars with gridlines and Y-axis scale to track trends over time.'
+                { icon: '🔵', title: 'Blue · Consumed', desc: 'Tokens actually sent to and generated by your configured AI providers.' },
+                { icon: '🟢', title: 'Green · Saved', desc: 'Tokens avoided via Response Cache, Research Lab Reuse, JEV local rules, and Surgical Context.' },
+                { icon: '📊', title: 'Adaptive view (1–2 days)', desc: 'Displays a full-width proportional bar so you immediately see the split between paid and avoided tokens.' },
+                { icon: '📈', title: 'Daily timeline (3+ days)', desc: 'Automatically switches to daily bars with gridlines and Y-axis scale to track trends over time.' }
             ] : [
-                '🔵 Azul (Consumido): Tokens realmente enviados e gerados nas chamadas à IA.',
-                '🟢 Verde (Economizado): Tokens evitados por Cache, Reaproveitamento, JEV e Contexto cirúrgico.',
-                '📊 Visualização adaptativa (1–2 dias): Exibe uma barra proporcional de largura total para mostrar imediatamente a relação entre gasto e economia.',
-                '📈 Série diária (3+ dias): Evolui automaticamente para o gráfico de barras por dia com escala no eixo Y e grade horizontal.'
+                { icon: '🔵', title: 'Azul · Consumido', desc: 'Tokens realmente enviados e gerados nas chamadas aos seus provedores de IA.' },
+                { icon: '🟢', title: 'Verde · Economizado', desc: 'Tokens evitados por Cache, Reaproveitamento no Research Lab, Decisões JEV e Contexto cirúrgico.' },
+                { icon: '📊', title: 'Visualização adaptativa (1–2 dias)', desc: 'Exibe uma barra proporcional de largura total para mostrar imediatamente a relação entre gasto e economia.' },
+                { icon: '📈', title: 'Série diária (3+ dias)', desc: 'Evolui automaticamente para o gráfico de barras por dia com escala no eixo Y e grade horizontal.' }
             ]
         },
         strategies: {
-            title: isEn ? '❓ How Each Savings Strategy Works' : '❓ Como funciona cada estratégia de economia',
+            title: isEn ? 'How Each Savings Strategy Works' : 'Como funciona cada estratégia de economia',
+            subtitle: isEn ? 'Every mechanism that prevents unnecessary LLM calls.' : 'Cada camada que evita chamadas desnecessárias ou reduz o payload enviado à IA.',
             body: isEn ? [
-                '♻️ Response Cache (🟢 Measured): Identical prompts within the TTL window are served locally from memory or disk cache at 0 tokens.',
-                '🔬 Research Lab Reuse (🟢 Measured): Resuming a research skips already-generated .md files and counts their exact original tokens as saved.',
-                '⚡ JEV Decisions (🟡 Estimated): Local 0ms rules resolve ambiguities without calling an LLM.',
-                '🎯 Surgical Context (🟡 Estimated): Ask the Brain and Quickstart send only relevant snippets/target contracts instead of entire files.',
-                '🛟 Auto-recovered failures (ℹ️ Indicator): Counts automatic max_tokens adjustments and JSON repairs — shown separately without dollar values so savings are never inflated.'
+                { icon: '♻️', title: 'Response Cache', tag: '🟢 Measured', tagTone: 'ok', desc: 'Identical prompts within the TTL window are served locally from memory or disk cache at **0 tokens**.' },
+                { icon: '🔬', title: 'Research Lab Reuse', tag: '🟢 Measured', tagTone: 'ok', desc: 'Resuming a research skips already-generated `.md` files and counts their exact original tokens as saved.' },
+                { icon: '⚡', title: 'JEV Decisions', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Local 0ms rules resolve ambiguities and triage steps without calling an LLM.' },
+                { icon: '🎯', title: 'Surgical Context', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Ask the Brain and Quickstart send only relevant snippets or the target contract instead of full files.' },
+                { icon: '🛟', title: 'Auto-recovered failures', tag: 'ℹ️ Indicator', tagTone: 'info', desc: 'Counts automatic `max_tokens` adjustments and JSON repairs — shown separately without dollar values so savings are never inflated.' }
             ] : [
-                '♻️ Cache de respostas (🟢 Medido): Chamadas idênticas dentro do prazo (TTL) são respondidas localmente da memória ou disco com custo zero.',
-                '🔬 Reaproveitamento no Research Lab (🟢 Medido): Ao retomar uma pesquisa, arquivos .md já prontos não são gerados de novo e seus tokens originais entram como economia exata.',
-                '⚡ Decisões JEV (🟡 Estimado): Regras locais em 0ms resolvem ambiguidades sem precisar chamar um LLM.',
-                '🎯 Contexto cirúrgico (🟡 Estimado): O Pergunte ao Cérebro e o Quickstart enviam apenas trechos relevantes ou o contrato-alvo, em vez de mandar todos os arquivos inteiros.',
-                '🛟 Falhas recuperadas (ℹ️ Indicador): Conta auto-ajustes de max_tokens e reparos de JSON resolvidos sozinhos — exibido sem valor em dinheiro para nunca inflar a economia.'
+                { icon: '♻️', title: 'Cache de respostas', tag: '🟢 Medido', tagTone: 'ok', desc: 'Chamadas idênticas dentro do prazo (TTL) são respondidas localmente da memória ou do disco com **0 tokens**.' },
+                { icon: '🔬', title: 'Reaproveitamento no Research Lab', tag: '🟢 Medido', tagTone: 'ok', desc: 'Ao retomar uma pesquisa, arquivos `.md` já prontos não são gerados de novo e seus tokens originais entram como economia exata.' },
+                { icon: '⚡', title: 'Decisões JEV', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Regras locais em 0ms resolvem ambiguidades e triagens sem precisar chamar um LLM.' },
+                { icon: '🎯', title: 'Contexto cirúrgico', tag: '🟡 Estimado', tagTone: 'warn', desc: 'O Pergunte ao Cérebro e o Quickstart enviam apenas trechos relevantes ou o contrato-alvo, em vez de arquivos inteiros.' },
+                { icon: '🛟', title: 'Falhas recuperadas', tag: 'ℹ️ Indicador', tagTone: 'info', desc: 'Conta auto-ajustes de `max_tokens` e reparos de JSON resolvidos sozinhos — exibido sem valor em dinheiro para nunca inflar a economia.' }
             ]
         },
         quota: {
-            title: isEn ? '❓ Quota Health, Budget & Disk Cache' : '❓ Saúde da Cota, Orçamento e Cache em Disco',
+            title: isEn ? 'Quota Health, Budget & Disk Cache' : 'Saúde da Cota, Orçamento e Cache em Disco',
+            subtitle: isEn ? 'Understand your live 1-minute provider headroom and local cache controls.' : 'Entenda sua folga de cota por minuto, alertas de gasto e o funcionamento do cache local.',
             body: isEn ? [
-                '🚦 TPM / RPM Window: Shows remaining Tokens Per Minute and Requests Per Minute reported by your provider headers (works with any standard API key — no Admin Key needed).',
-                '💳 OpenRouter Key Balance: Shown automatically as a bonus only when OpenRouter is active.',
-                '🎯 Monthly Budget Alert: Optional USD cap you set in "Prices & Budget"; triggers a warning at 80%.',
-                '💾 Disk Cache: Keeps cached AI responses across server restarts (.brain-telemetry/cache/, gitignored).',
-                '🗑️ Clear Cache button: Erases only temporary cached AI responses (RAM + .brain-telemetry/cache/) so repeated prompts fetch fresh answers. It NEVER deletes your project/Research Lab .md files, your AI Economy history, or your API keys.'
+                {
+                    icon: '🚦',
+                    title: 'Available Tokens & Requests / min (TPM · RPM)',
+                    tag: 'Resets every 60s',
+                    tagTone: 'ok',
+                    desc: 'Shows how much capacity is still **FREE** in your current 1-minute window — **not** how much you spent. Works with any standard API key.',
+                    note: '🟢 **Healthy** (≥ 45% free) · 🟡 **Moderate** (20%–44%) · 🔴 **Near limit** (< 20%, auto-waits if exceeded)'
+                },
+                {
+                    icon: '💳',
+                    title: 'OpenRouter Key Balance',
+                    tag: 'OpenRouter only',
+                    tagTone: 'info',
+                    desc: 'Shown automatically as a bonus only when **OpenRouter** is your active provider.'
+                },
+                {
+                    icon: '🎯',
+                    title: 'Monthly Budget Alert',
+                    tag: 'Optional',
+                    tagTone: 'warn',
+                    desc: 'Set a monthly USD cap in **Prices & Budget**. A visual warning banner appears automatically once you reach **80%** of your cap.'
+                },
+                {
+                    icon: '💾',
+                    title: 'Persistent Disk Cache',
+                    desc: 'Keeps cached AI responses across server restarts inside `.brain-telemetry/cache/` (ignored by Git).'
+                },
+                {
+                    icon: '🗑️',
+                    title: 'Clear Cache Button',
+                    tag: 'Safe action',
+                    tagTone: 'ok',
+                    desc: 'Clears only temporary cached AI responses (RAM + `.brain-telemetry/cache/`) so repeated prompts fetch fresh answers.',
+                    note: '🛡️ **Never deletes** your project or Research Lab `.md` files, your AI Economy history, or your API keys.'
+                }
             ] : [
-                '🚦 Janela TPM / RPM: Mostra os Tokens por Minuto e Requisições por Minuto restantes informados pelos cabeçalhos do provedor (funciona com qualquer API Key comum, sem precisar de chave administrativa).',
-                '💳 Saldo OpenRouter: Exibido automaticamente como bônus apenas quando o provedor ativo for OpenRouter.',
-                '🎯 Orçamento Mensal: Teto opcional em USD configurado em "Preços & Orçamento"; dispara um alerta ao atingir 80%.',
-                '💾 Cache em Disco: Mantém respostas cacheadas mesmo após reiniciar o servidor (.brain-telemetry/cache/, ignorado pelo Git).',
-                '🗑️ Botão Limpar Cache: Apaga apenas as respostas temporárias em cache (RAM + .brain-telemetry/cache/) para forçar a IA a gerar respostas novas em prompts repetidos. NUNCA apaga arquivos .md dos seus projetos/Research Lab, nem o histórico do painel ou suas chaves de API.'
+                {
+                    icon: '🚦',
+                    title: 'Tokens e Requisições disponíveis / min (TPM · RPM)',
+                    tag: 'Renova a cada 60s',
+                    tagTone: 'ok',
+                    desc: 'Mostra quanto ainda está **LIVRE** na sua janela atual de 1 minuto — **não é** o quanto você gastou. Funciona com qualquer API Key comum, sem chave administrativa.',
+                    note: '🟢 **Folga saudável** (≥ 45% livre) · 🟡 **Atenção** (20%–44%) · 🔴 **Perto do limite** (< 20%, aguarda automaticamente se estourar)'
+                },
+                {
+                    icon: '💳',
+                    title: 'Saldo OpenRouter',
+                    tag: 'Apenas OpenRouter',
+                    tagTone: 'info',
+                    desc: 'Exibido automaticamente como bônus somente quando o provedor ativo for o **OpenRouter**.'
+                },
+                {
+                    icon: '🎯',
+                    title: 'Orçamento Mensal',
+                    tag: 'Opcional',
+                    tagTone: 'warn',
+                    desc: 'Defina um teto mensal em USD no botão **Preços & Orçamento**. Um aviso visual aparece automaticamente ao atingir **80%** do teto.'
+                },
+                {
+                    icon: '💾',
+                    title: 'Cache em Disco',
+                    desc: 'Mantém respostas cacheadas mesmo após reiniciar o servidor na pasta `.brain-telemetry/cache/` (já ignorada pelo Git).'
+                },
+                {
+                    icon: '🗑️',
+                    title: 'Botão Limpar Cache',
+                    tag: 'Ação segura',
+                    tagTone: 'ok',
+                    desc: 'Apaga apenas as respostas temporárias em cache (RAM + `.brain-telemetry/cache/`) para forçar a IA a gerar respostas novas em prompts repetidos.',
+                    note: '🛡️ **Nunca apaga** seus arquivos `.md` de projetos ou do Research Lab, nem o histórico de economia ou suas chaves de API.'
+                }
             ]
         },
         models: {
-            title: isEn ? '❓ Comparing Providers & Models' : '❓ Como comparar Provedores e Modelos',
+            title: isEn ? 'Comparing Providers & Models' : 'Como comparar Provedores e Modelos',
+            subtitle: isEn ? 'Spot which model drives cost, cache hits, or rate-limit errors.' : 'Identifique rapidamente qual modelo gera mais custo, acertos de cache ou erros de cota.',
             body: isEn ? [
-                '📥 Input / 📤 Output: Separate token counts so you see whether cost comes from long prompts or long outputs.',
-                '♻️ Cache: Number of calls answered locally at zero cost.',
-                '⚠️ Errors: High error counts usually indicate a tight free-tier rate limit or a smaller model struggling with structured output — consider switching to a recommended model.',
-                '💵 Est. Cost: Estimated USD/BRL spend using config/ai-pricing.json.'
+                { icon: '📥', title: 'Input & Output Tokens', desc: 'Split into separate columns so you see whether cost comes from long prompts (**Input**) or long generated answers (**Output**).' },
+                { icon: '♻️', title: 'Cache Column', tag: '0 tokens', tagTone: 'ok', desc: 'Number of requests answered locally from cache at zero API cost.' },
+                { icon: '⚠️', title: 'Errors Column', desc: 'High error counts usually mean a tight free-tier rate limit or a smaller model struggling with structured output — try switching to a recommended model.' },
+                { icon: '💵', title: 'Estimated Cost', desc: 'Estimated spend in USD or BRL calculated from `config/ai-pricing.json`.' }
             ] : [
-                '📥 Entrada / 📤 Saída: Volumes separados para você saber se o custo vem de prompts grandes ou respostas longas.',
-                '♻️ Cache: Quantas chamadas foram atendidas localmente sem gastar tokens.',
-                '⚠️ Erros: Muitos erros em um modelo costumam indicar limite apertado do plano gratuito ou modelo pequeno com dificuldade estrutural — sinal de que vale testar outro modelo.',
-                '💵 Custo est.: Estimativa em USD/BRL baseada em config/ai-pricing.json.'
+                { icon: '📥', title: 'Tokens de Entrada e Saída', desc: 'Separados em duas colunas para você ver se o consumo vem de prompts grandes (**Entrada**) ou respostas longas (**Saída**).' },
+                { icon: '♻️', title: 'Coluna Cache', tag: '0 tokens', tagTone: 'ok', desc: 'Quantidade de chamadas atendidas localmente sem gastar nenhum token da API.' },
+                { icon: '⚠️', title: 'Coluna Erros', desc: 'Muitos erros em um modelo costumam indicar limite apertado do plano gratuito ou modelo pequeno com dificuldade estrutural — sinal de que vale testar outro modelo.' },
+                { icon: '💵', title: 'Custo Estimado', desc: 'Estimativa em USD ou BRL baseada na tabela editável `config/ai-pricing.json`.' }
             ]
         },
         recent: {
-            title: isEn ? '❓ Reading the Recent Activity Feed' : '❓ Como ler a Atividade Recente',
+            title: isEn ? 'Reading the Recent Activity Feed' : 'Como ler a Atividade Recente',
+            subtitle: isEn ? 'Live chronological log of every AI call, saving, and auto-recovery.' : 'Linha do tempo das últimas chamadas, economias e recuperações automáticas no seu horário local.',
             body: isEn ? [
-                '🔥 Consumed call: Tokens spent and estimated cost for a live AI request.',
-                '♻️ / 🔬 / ⚡ / 🎯 Savings event: Tokens avoided by Cache, Reuse, JEV, or Surgical Context.',
-                '🛟 Auto-resolved: Automatic recovery (e.g., max_tokens downscaling or JSON repair) that prevented a failure.',
-                '⚠️ Error: Failure classified by the JEV error engine in plain language (hover to see the technical code).'
+                { icon: '🔥', title: 'Consumed call', desc: 'Tokens spent and estimated cost for a live request sent to your AI provider.' },
+                { icon: '♻️', title: 'Savings event (♻️ / 🔬 / ⚡ / 🎯)', tag: 'Saved', tagTone: 'ok', desc: 'Tokens avoided by Response Cache, Research Lab Reuse, JEV local decisions, or Surgical Context.' },
+                { icon: '🛟', title: 'Auto-resolved', tag: 'Self-healing', tagTone: 'info', desc: 'Automatic recovery (such as `max_tokens` downscaling or JSON repair) that kept your task running without interruption.' },
+                { icon: '⚠️', title: 'Error', desc: 'Failure translated into plain language by the JEV error engine (hover the row to inspect the technical code).' }
             ] : [
-                '🔥 Chamada consumida: Tokens gastos e custo estimado de uma requisição real à IA.',
-                '♻️ / 🔬 / ⚡ / 🎯 Economia: Tokens evitados por Cache, Reaproveitamento, JEV ou Contexto cirúrgico.',
-                '🛟 Resolvido automaticamente: Ajuste automático (ex.: redução de max_tokens ou reparo de JSON) que evitou interromper sua tarefa.',
-                '⚠️ Erro: Falha classificada pelo motor JEV em linguagem clara (passe o mouse para ver o código técnico).'
+                { icon: '🔥', title: 'Chamada consumida', desc: 'Tokens gastos e custo estimado de uma requisição real enviada ao seu provedor de IA.' },
+                { icon: '♻️', title: 'Evento de economia (♻️ / 🔬 / ⚡ / 🎯)', tag: 'Economizado', tagTone: 'ok', desc: 'Tokens evitados por Cache, Reaproveitamento, Decisões JEV ou Contexto cirúrgico.' },
+                { icon: '🛟', title: 'Resolvido automaticamente', tag: 'Auto-cura', tagTone: 'info', desc: 'Ajuste automático (ex.: redução de `max_tokens` ou reparo de JSON) que evitou interromper sua tarefa.' },
+                { icon: '⚠️', title: 'Erro', desc: 'Falha traduzida para linguagem clara pelo motor JEV (passe o mouse sobre a linha para ver o código técnico).' }
             ]
         }
     };
 
     const g = guides[sectionId] || guides.kpis;
-    showUsageHelpDialog(g.title, g.body);
+    showUsageHelpDialog(g.title, g.body, g.subtitle || '');
 }
 
 function buildDailySvgChart(byDay, summary, isEn) {
@@ -14970,6 +15762,154 @@ function buildEfficiencyDonutSvg(pct) {
     `;
 }
 
+let usageQuotaTimerId = null;
+
+function stopUsageQuotaCountdown() {
+    if (usageQuotaTimerId) {
+        clearInterval(usageQuotaTimerId);
+        usageQuotaTimerId = null;
+    }
+}
+
+function parseRateLimitResetMs(resetTime, baseTimestamp) {
+    if (!resetTime) return 60000;
+    const raw = String(resetTime).trim();
+    if (!raw) return 60000;
+
+    // ISO timestamp (e.g. Anthropic: "2026-12-16T02:36:00Z")
+    if (raw.includes('T') || raw.includes('-')) {
+        const parsed = Date.parse(raw);
+        if (!isNaN(parsed)) {
+            const ref = Number(baseTimestamp) || Date.now();
+            const diff = parsed - ref;
+            if (diff > 0) return Math.max(1000, Math.min(120000, diff));
+        }
+    }
+
+    // Go-style duration (e.g. Groq/OpenAI: "35.4s", "1m2.5s", "450ms")
+    let totalMs = 0;
+    const minMatch = raw.match(/(\d+(?:\.\d+)?)m(?!s)/i);
+    const secMatch = raw.match(/(\d+(?:\.\d+)?)s/i);
+    const msMatch = raw.match(/(\d+(?:\.\d+)?)ms/i);
+    if (minMatch) totalMs += parseFloat(minMatch[1]) * 60000;
+    if (secMatch) totalMs += parseFloat(secMatch[1]) * 1000;
+    if (msMatch) totalMs += parseFloat(msMatch[1]);
+    if (totalMs > 0) return Math.max(1000, Math.min(120000, Math.round(totalMs)));
+
+    // Plain numeric seconds
+    const num = Number(raw);
+    if (!isNaN(num) && num > 0) return Math.max(1000, Math.min(120000, Math.round(num * 1000)));
+
+    return 60000;
+}
+
+function buildUsageQuotaLiveState(rl, activeProvName, isEn) {
+    if (!rl || (rl.tokensRemaining === undefined && rl.requestsRemaining === undefined)) {
+        return {
+            html: `<div style="font-size:12px; color:#94a3b8;">${isEn ? 'No rate-limit reading yet in this session — make any AI call to see live headroom.' : 'Nenhuma leitura de cota ainda nesta sessão — faça uma chamada à IA para ver a folga em tempo real.'}</div>`,
+            needsCountdown: false
+        };
+    }
+
+    const numLocale = isEn ? 'en-US' : 'pt-BR';
+    const fmtNum = (n) => Number(n || 0).toLocaleString(numLocale);
+
+    const resetWindowMs = parseRateLimitResetMs(rl.resetTime, rl.timestamp);
+    const elapsedMs = rl.timestamp ? Math.max(0, Date.now() - Number(rl.timestamp)) : 0;
+    const remainingMs = rl.timestamp ? Math.max(0, resetWindowMs - elapsedMs) : 0;
+    const isRenewed = !!rl.timestamp && remainingMs === 0;
+
+    const effTokRem = isRenewed && rl.tokensLimit ? rl.tokensLimit : rl.tokensRemaining;
+    const effReqRem = isRenewed && rl.requestsLimit ? rl.requestsLimit : rl.requestsRemaining;
+
+    const tokPct = rl.tokensLimit ? Math.max(0, Math.min(100, Math.round((effTokRem / rl.tokensLimit) * 100))) : null;
+    const reqPct = rl.requestsLimit ? Math.max(0, Math.min(100, Math.round((effReqRem / rl.requestsLimit) * 100))) : null;
+    const pcts = [tokPct, reqPct].filter(v => v !== null);
+    const minPct = pcts.length ? Math.min(...pcts) : null;
+
+    const readAtStr = rl.timestamp
+        ? new Date(rl.timestamp).toLocaleTimeString(numLocale, { hour: '2-digit', minute: '2-digit', hour12: false })
+        : '';
+
+    let statusClass = 'ok';
+    let statusText = isEn ? 'Healthy' : 'Folga saudável';
+    if (isRenewed) {
+        statusClass = 'ok';
+        statusText = isEn ? 'Quota refreshed (100%)' : 'Cota renovada (100%)';
+    } else if (minPct !== null && minPct < 20) {
+        statusClass = 'danger';
+        statusText = isEn ? `Near limit (${minPct}%)` : `Perto do limite (${minPct}%)`;
+    } else if (minPct !== null && minPct < 45) {
+        statusClass = 'warn';
+        statusText = isEn ? `Moderate (${minPct}%)` : `Atenção (${minPct}%)`;
+    } else if (minPct !== null) {
+        statusClass = 'ok';
+        statusText = isEn ? `Healthy (${minPct}%)` : `Folga saudável (${minPct}%)`;
+    }
+
+    const barClass = (pct) => (pct < 20 ? 'danger' : (pct < 45 ? 'warn' : ''));
+    const tokMeterHtml = rl.tokensLimit ? `
+        <div class="usage-quota-meter" title="${escapeHtml(isEn ? 'TPM (Tokens Per Minute): how many tokens are still free in the current 1-minute window' : 'TPM (Tokens por Minuto): quantos tokens ainda estão livres na janela atual de 1 minuto')}">
+            <div class="usage-quota-meter-top">
+                <span class="usage-quota-label">${isEn ? 'Tokens available / min' : 'Tokens disponíveis / min'}</span>
+                <span class="usage-quota-val"><strong>${fmtNum(effTokRem)}</strong> ${isEn ? 'free of' : 'livres de'} ${fmtNum(rl.tokensLimit)} <span class="usage-quota-pct">(${tokPct}%)</span></span>
+            </div>
+            <div class="usage-bar-track usage-quota-track"><div class="usage-bar-fill ${barClass(tokPct)}" style="width:${tokPct}%"></div></div>
+        </div>
+    ` : '';
+
+    const reqMeterHtml = rl.requestsLimit ? `
+        <div class="usage-quota-meter" title="${escapeHtml(isEn ? 'RPM (Requests Per Minute): how many API calls are still free in the current 1-minute window' : 'RPM (Requisições por Minuto): quantas chamadas à API ainda estão livres na janela atual de 1 minuto')}">
+            <div class="usage-quota-meter-top">
+                <span class="usage-quota-label">${isEn ? 'Requests available / min' : 'Requisições disponíveis / min'}</span>
+                <span class="usage-quota-val"><strong>${fmtNum(effReqRem)}</strong> ${isEn ? 'free of' : 'livres de'} ${fmtNum(rl.requestsLimit)} <span class="usage-quota-pct">(${reqPct}%)</span></span>
+            </div>
+            <div class="usage-bar-track usage-quota-track"><div class="usage-bar-fill ${barClass(reqPct)}" style="width:${reqPct}%"></div></div>
+        </div>
+    ` : '';
+
+    const remSec = Math.max(1, Math.ceil(remainingMs / 1000));
+    const footText = isRenewed
+        ? (isEn
+            ? `✅ 1-min window refreshed · last live reading at ${readAtStr}`
+            : `✅ Janela de 1 min renovada · última leitura real às ${readAtStr}`)
+        : (isEn
+            ? `⏱️ Window resets in ~${remSec}s${readAtStr ? ' · read at ' + readAtStr : ''}`
+            : `⏱️ Janela renova em ~${remSec}s${readAtStr ? ' · leitura às ' + readAtStr : ''}`);
+
+    return {
+        html: `
+            <div class="usage-quota-head">
+                <strong class="usage-quota-prov">${escapeHtml(activeProvName)}</strong>
+                <span class="usage-quota-pill ${statusClass}">● ${escapeHtml(statusText)}</span>
+            </div>
+            ${tokMeterHtml}
+            ${reqMeterHtml}
+            <div class="usage-quota-foot">${escapeHtml(footText)}</div>
+        `,
+        needsCountdown: !isRenewed && !!rl.timestamp && remainingMs > 0
+    };
+}
+
+function startUsageQuotaCountdown(rl, activeProvName) {
+    stopUsageQuotaCountdown();
+    if (!rl || !rl.timestamp) return;
+
+    usageQuotaTimerId = setInterval(() => {
+        const box = document.getElementById('usageQuotaLiveBox');
+        if (!box || currentView !== 'ai-usage') {
+            stopUsageQuotaCountdown();
+            return;
+        }
+        const isEn = getActiveCockpitLang() === 'en';
+        const state = buildUsageQuotaLiveState(rl, activeProvName, isEn);
+        box.innerHTML = state.html;
+        if (!state.needsCountdown) {
+            stopUsageQuotaCountdown();
+        }
+    }, 1000);
+}
+
 function renderUsageDashboard(summary, balance) {
     const container = document.getElementById('usageDashboardContainer');
     if (!container || !summary) return;
@@ -15016,6 +15956,9 @@ function renderUsageDashboard(summary, balance) {
                     <option value="all">${isEn ? 'Provider: All' : 'Provedor: Todos'}</option>
                     ${provOpts}
                 </select>
+                ${(usageUiState.period !== '30d' || usageUiState.project !== 'all' || usageUiState.provider !== 'all')
+                    ? `<button type="button" class="usage-btn usage-clear-filter-btn" onclick="resetUsageFilters()" title="${isEn ? 'Reset period, project and provider filters' : 'Voltar para Últimos 30 dias · Todos'}">✕ ${isEn ? 'Clear filters' : 'Limpar filtros'}</button>`
+                    : ''}
                 <button type="button" class="usage-btn accent" onclick="toggleUsageCurrency()" title="${isEn ? 'Switch display currency (manual rate)' : 'Alternar moeda de exibição (taxa manual)'}">
                     💱 ${usageUiState.currency}
                 </button>
@@ -15026,8 +15969,22 @@ function renderUsageDashboard(summary, balance) {
         </div>
     `;
 
+    const hasActiveFilters = usageUiState.period !== '30d' || usageUiState.project !== 'all' || usageUiState.provider !== 'all';
+
     if (isEmpty) {
-        container.innerHTML = headerHtml + `
+        stopUsageQuotaCountdown();
+        container.innerHTML = headerHtml + (hasActiveFilters ? `
+            <div class="usage-empty">
+                <div style="font-size:36px; margin-bottom:10px;">🔎</div>
+                <h3 style="margin:0 0 8px; color:#f8fafc;">${isEn ? 'No activity matches this filter' : 'Nenhum registro encontrado para este filtro'}</h3>
+                <p style="margin:0 auto 18px; max-width:520px; line-height:1.55;">
+                    ${isEn
+                        ? 'There are no AI calls or savings recorded for the selected period, project, or provider.'
+                        : 'Não houve chamadas à IA nem economias registradas na combinação atual de período, projeto ou provedor.'}
+                </p>
+                <button type="button" class="usage-btn accent" onclick="resetUsageFilters()">✕ ${isEn ? 'Clear filters' : 'Limpar filtros'}</button>
+            </div>
+        ` : `
             <div class="usage-empty">
                 <div style="font-size:38px; margin-bottom:10px;">💚⚡</div>
                 <h3 style="margin:0 0 8px; color:#f8fafc;">${isEn ? 'No AI usage recorded yet' : 'Nenhum consumo de IA registrado ainda'}</h3>
@@ -15038,7 +15995,7 @@ function renderUsageDashboard(summary, balance) {
                 </p>
                 <button type="button" class="usage-btn accent" onclick="showDashboard()">🚀 ${isEn ? 'Go to Projects' : 'Ir para Projetos'}</button>
             </div>
-        `;
+        `);
         return;
     }
 
@@ -15075,7 +16032,7 @@ function renderUsageDashboard(summary, balance) {
                 <div class="usage-kpi-meta">${deltaHtml}</div>
             </div>
             <div class="usage-kpi-card savings">
-                <div class="usage-kpi-label"><span>💚 ${isEn ? 'Saved' : 'Economizado'}</span><span class="usage-badge measured" title="${isEn ? 'Combines 🟢 Measured (Cache + Reuse) and 🟡 Estimated (JEV + Surgical Context)' : 'Combina 🟢 Medido (Cache + Reaproveitamento) e 🟡 Estimado (JEV + Contexto cirúrgico)'}">🟢🟡</span></div>
+                <div class="usage-kpi-label"><span>💚 ${isEn ? 'Saved' : 'Economizado'}</span><span class="usage-badge measured" title="${isEn ? 'Combines 🟢 Measured (Cache + Reuse) and 🟡 Estimated (JEV + Surgical Context)' : 'Combina 🟢 Medido (Cache + Reaproveitamento) e 🟡 Estimado (JEV + Contexto cirúrgico)'}">🟢 ${isEn ? 'Meas.' : 'Medido'} + 🟡 ${isEn ? 'Est.' : 'Est.'}</span></div>
                 <div class="usage-kpi-value">${formatCompactTokens(t.savedTokens)} <span style="font-size:13px;font-weight:600;color:#a7f3d0;">tokens</span></div>
                 <div class="usage-kpi-meta">~${formatUsageMoney(t.savedCostUsd, brlRate)} · 🟢 ${formatCompactTokens(t.savedTokensMeasured)} ${isEn ? 'measured' : 'medido'} · 🟡 ${formatCompactTokens(t.savedTokensEstimated)} ${isEn ? 'est.' : 'est.'}</div>
             </div>
@@ -15125,18 +16082,8 @@ function renderUsageDashboard(summary, balance) {
     const orBal = balance?.openRouterBalance || null;
     const consoleUrl = consoles[activeProv] || '';
 
-    let rlHtml = `<div style="font-size:12px; color:#94a3b8;">${isEn ? 'No rate-limit headers received yet in this session.' : 'Nenhum cabeçalho de rate-limit recebido ainda nesta sessão.'}</div>`;
-    if (rl && (rl.tokensRemaining !== undefined || rl.requestsRemaining !== undefined)) {
-        const tokPct = rl.tokensLimit ? Math.min(100, Math.round((rl.tokensRemaining / rl.tokensLimit) * 100)) : null;
-        rlHtml = `
-            <div style="font-size:12.5px; color:#e2e8f0; margin-bottom:6px;">
-                <strong>${escapeHtml(activeProvName)}</strong>
-                ${rl.tokensLimit ? ` · ${rl.tokensRemaining}/${rl.tokensLimit} TPM` : ''}
-                ${rl.requestsLimit ? ` · ${rl.requestsRemaining}/${rl.requestsLimit} RPM` : ''}
-            </div>
-            ${tokPct !== null ? `<div class="usage-bar-track"><div class="usage-bar-fill ${tokPct < 20 ? 'danger' : (tokPct < 45 ? 'warn' : '')}" style="width:${tokPct}%"></div></div>` : ''}
-        `;
-    }
+    const rlState = buildUsageQuotaLiveState(rl, activeProvName, isEn);
+    const rlHtml = `<div id="usageQuotaLiveBox">${rlState.html}</div>`;
 
     const orHtml = orBal ? `
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid rgba(148,163,184,0.14); font-size:12.5px; color:#e2e8f0;">
@@ -15175,9 +16122,40 @@ function renderUsageDashboard(summary, balance) {
         </tr>
     `).join('');
 
-    // Recent activity feed (linguagem 100% humana, sem códigos crus, usando fuso horário local do navegador)
+    // Recent activity feed (linguagem 100% humana, com filtro rápido + ver mais)
     const timeLocale = isEn ? 'en-US' : 'pt-BR';
-    const recentRows = (summary.recent || []).slice(0, 15).map(r => {
+    const allRecent = Array.isArray(summary.recent) ? summary.recent : [];
+    const isConsumedEvent = (r) => r.kind !== 'saving' && r.kind !== 'recovery' && r.status !== 'error';
+    const isSavingEvent = (r) => r.kind === 'saving';
+    const isAlertEvent = (r) => r.status === 'error' || r.kind === 'recovery';
+
+    const recentCounts = {
+        all: allRecent.length,
+        consumed: allRecent.filter(isConsumedEvent).length,
+        saving: allRecent.filter(isSavingEvent).length,
+        alert: allRecent.filter(isAlertEvent).length
+    };
+    const activeFeedFilter = usageUiState.feedFilter || 'all';
+    const filteredRecent = activeFeedFilter === 'consumed'
+        ? allRecent.filter(isConsumedEvent)
+        : activeFeedFilter === 'saving'
+            ? allRecent.filter(isSavingEvent)
+            : activeFeedFilter === 'alert'
+                ? allRecent.filter(isAlertEvent)
+                : allRecent;
+
+    const feedLimit = usageUiState.feedLimit || 15;
+    const remainingFeedCount = Math.max(0, filteredRecent.length - feedLimit);
+    const feedFilterPillsHtml = allRecent.length > 0 ? `
+        <div class="usage-feed-filters" role="tablist" aria-label="${isEn ? 'Filter recent activity' : 'Filtrar atividade recente'}">
+            <button type="button" class="usage-feed-pill ${activeFeedFilter === 'all' ? 'active' : ''}" onclick="setUsageFeedFilter('all')">${isEn ? 'All' : 'Todos'} <span>${recentCounts.all}</span></button>
+            <button type="button" class="usage-feed-pill ${activeFeedFilter === 'consumed' ? 'active' : ''}" onclick="setUsageFeedFilter('consumed')">🔥 ${isEn ? 'Consumed' : 'Consumo'} <span>${recentCounts.consumed}</span></button>
+            <button type="button" class="usage-feed-pill ${activeFeedFilter === 'saving' ? 'active' : ''}" onclick="setUsageFeedFilter('saving')">💚 ${isEn ? 'Savings' : 'Economia'} <span>${recentCounts.saving}</span></button>
+            ${recentCounts.alert > 0 ? `<button type="button" class="usage-feed-pill ${activeFeedFilter === 'alert' ? 'active' : ''}" onclick="setUsageFeedFilter('alert')">⚠️ ${isEn ? 'Alerts' : 'Alertas'} <span>${recentCounts.alert}</span></button>` : ''}
+        </div>
+    ` : '';
+
+    const recentRows = filteredRecent.slice(0, feedLimit).map(r => {
         let hhmm = '--:--';
         let fullLocalTs = '';
         if (r.ts) {
@@ -15293,13 +16271,29 @@ function renderUsageDashboard(summary, balance) {
             </div>
         </div>
         <div class="usage-panel">
-            <h3 class="usage-panel-title">
-                <span>🕑 ${isEn ? 'Recent Activity' : 'Atividade recente'}</span>
+            <h3 class="usage-panel-title" style="flex-wrap:wrap; gap:10px;">
+                <span style="display:inline-flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <span>🕑 ${isEn ? 'Recent Activity' : 'Atividade recente'}</span>
+                    ${feedFilterPillsHtml}
+                </span>
                 ${helpBtn('recent', 'O que significa cada ícone no histórico', 'What each icon in the feed means')}
             </h3>
-            <div class="usage-feed">${recentRows || `<div style="color:#64748b;font-size:12px;">—</div>`}</div>
+            <div class="usage-feed">${recentRows || `<div style="color:#64748b;font-size:12.5px;padding:8px 0;">${isEn ? 'No events in this category.' : 'Nenhum evento nesta categoria.'}</div>`}</div>
+            ${remainingFeedCount > 0 ? `
+                <div style="display:flex; justify-content:center; margin-top:12px;">
+                    <button type="button" class="usage-btn" onclick="showMoreUsageFeed()">
+                        ↓ ${isEn ? `Show more (${remainingFeedCount} remaining)` : `Mostrar mais (${remainingFeedCount} restantes)`}
+                    </button>
+                </div>
+            ` : ''}
         </div>
     `;
+
+    if (rlState.needsCountdown) {
+        startUsageQuotaCountdown(rl, activeProvName);
+    } else {
+        stopUsageQuotaCountdown();
+    }
 }
 
 function updateUsageMiniWidgetFromSummary(summary) {
@@ -15356,30 +16350,66 @@ function handleUsageTelemetryUpdated() {
 
 function openUsageMethodologyModal() {
     const isEn = getActiveCockpitLang() === 'en';
-    const lines = isEn
-        ? [
-            '🟢 Measured — Consumed tokens: Come directly from the API usage field.',
-            '🟢 Measured — Response Cache: Saves the exact tokens of the original cached response.',
-            '🟢 Measured — Research Lab Reuse: Saves the exact tokens recorded in the .md frontmatter.',
-            '🟡 Estimated — JEV Decisions (0ms): Uses a conservative stage token average.',
-            '🟡 Estimated — Surgical Context: (full matched doc chars − sent snippet chars) ÷ 4.',
-            '🟡 Estimated — Cost: Tokens × editable reference price table (config/ai-pricing.json).',
-            '🔒 Privacy: .brain-telemetry/ is gitignored and stores zero prompts or source code.'
-        ]
-        : [
-            '🟢 Medido — Tokens consumidos: Vêm diretamente do campo usage de cada resposta da API.',
-            '🟢 Medido — Cache de respostas: Economiza os tokens exatos da resposta original.',
-            '🟢 Medido — Reaproveitamento no Research Lab: Economiza os tokens gravados no frontmatter do .md.',
-            '🟡 Estimado — Decisões JEV (0ms): Usa média conservadora de tokens da etapa evitada.',
-            '🟡 Estimado — Contexto cirúrgico: (caracteres completos − caracteres enviados) ÷ 4.',
-            '🟡 Estimado — Custo: Tokens × tabela local editável (config/ai-pricing.json).',
-            '🔒 Privacidade: .brain-telemetry/ está no .gitignore e guarda zero prompts ou código-fonte.'
-        ];
+    const items = isEn ? [
+        { icon: '🔥', title: 'Consumed tokens', tag: '🟢 Measured', tagTone: 'ok', desc: 'Read directly from the `usage` field returned by your AI provider on every API response.' },
+        { icon: '♻️', title: 'Response Cache', tag: '🟢 Measured', tagTone: 'ok', desc: 'Counts the **exact tokens** of the original cached response avoided on cache hits.' },
+        { icon: '🔬', title: 'Research Lab Reuse', tag: '🟢 Measured', tagTone: 'ok', desc: 'Counts the exact tokens saved in the `.md` frontmatter whenever an existing subtopic is reused.' },
+        { icon: '⚡', title: 'JEV Decisions (0ms)', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Uses a conservative average token count for the LLM stage avoided by local rules.' },
+        { icon: '🎯', title: 'Surgical Context', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Calculated conservatively as **(full matched doc chars − sent snippet chars) ÷ 4**.' },
+        { icon: '💵', title: 'Estimated Cost', tag: '🟡 Reference', tagTone: 'warn', desc: 'Calculated from your local editable unit price table in `config/ai-pricing.json`.' },
+        { icon: '🔒', title: '100% Local Privacy', tag: 'Gitignored', tagTone: 'info', desc: 'Telemetry lives inside `.brain-telemetry/` (ignored by Git) and stores **zero prompts or source code**.' }
+    ] : [
+        { icon: '🔥', title: 'Tokens consumidos', tag: '🟢 Medido', tagTone: 'ok', desc: 'Lidos diretamente do campo `usage` retornado pelo seu provedor em cada resposta da API.' },
+        { icon: '♻️', title: 'Cache de respostas', tag: '🟢 Medido', tagTone: 'ok', desc: 'Contabiliza os **tokens exatos** da resposta original evitada quando o cache local responde.' },
+        { icon: '🔬', title: 'Reaproveitamento no Research Lab', tag: '🟢 Medido', tagTone: 'ok', desc: 'Contabiliza os tokens exatos gravados no frontmatter do `.md` quando um subtópico pronto é reaproveitado.' },
+        { icon: '⚡', title: 'Decisões JEV (0ms)', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Usa uma média conservadora de tokens da etapa de LLM que foi evitada por regras locais.' },
+        { icon: '🎯', title: 'Contexto cirúrgico', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Calculado de forma conservadora como **(caracteres completos − caracteres enviados) ÷ 4**.' },
+        { icon: '💵', title: 'Custo Estimado', tag: '🟡 Referência', tagTone: 'warn', desc: 'Calculado com base na sua tabela local editável de preços em `config/ai-pricing.json`.' },
+        { icon: '🔒', title: 'Privacidade 100% local', tag: 'Ignorado no Git', tagTone: 'info', desc: 'A telemetria fica em `.brain-telemetry/` (no `.gitignore`) e guarda **zero prompts ou código-fonte**.' }
+    ];
 
     showUsageHelpDialog(
-        isEn ? 'ⓘ How we calculate Consumption & Savings' : 'ⓘ Como calculamos Consumo & Economia',
-        lines
+        isEn ? 'How we calculate Consumption & Savings' : 'Como calculamos Consumo & Economia',
+        items,
+        isEn ? 'Transparent distinction between exact API measurements and conservative estimates.' : 'Separação transparente entre números exatos da API e estimativas conservadoras.'
     );
+}
+
+async function openUsageLocalPath(relPath, event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const isEn = getActiveCockpitLang() === 'en';
+    try {
+        const res = await fetch('/api/system/open-folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: relPath })
+        });
+        if (res.ok) {
+            showToast(
+                isEn ? `📂 Opened ${relPath} in file explorer.` : `📂 Aberto ${relPath} no explorador de arquivos.`,
+                'info',
+                3000
+            );
+            return;
+        }
+        if (res.status === 404 && relPath === '.brain-telemetry/cache') {
+            showToast(
+                isEn
+                    ? '📂 Cache folder is still empty — it is created automatically on your first cached AI response.'
+                    : '📂 A pasta de cache ainda está vazia — ela é criada automaticamente na primeira resposta salva em cache.',
+                'info',
+                4500
+            );
+            return;
+        }
+        const errData = await res.json().catch(() => ({}));
+        showToast(errData.error || (isEn ? 'Could not open path.' : 'Não foi possível abrir o caminho.'), 'error', 4000);
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
 }
 
 async function openUsagePricingModal() {
@@ -15396,44 +16426,157 @@ async function openUsagePricingModal() {
     const existing = document.getElementById('usagePricingModal');
     if (existing) existing.remove();
 
+    const closePricing = () => {
+        const el = document.getElementById('usagePricingModal');
+        if (el) el.remove();
+        document.removeEventListener('keydown', onPricingEsc);
+    };
+    const onPricingEsc = (e) => { if (e.key === 'Escape') closePricing(); };
+    document.addEventListener('keydown', onPricingEsc);
+
+    const initRate = Number(pricing.brlRate ?? 5.5);
+    const initBudget = Number(pricing.monthlyBudgetUsd ?? 0);
+
     const overlay = document.createElement('div');
     overlay.id = 'usagePricingModal';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(6px);z-index:10090;display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.className = 'usage-help-overlay';
+    overlay.onclick = (e) => { if (e.target === overlay) closePricing(); };
     overlay.innerHTML = `
-        <div style="background:#0f172a;border:1px solid rgba(148,163,184,0.28);border-radius:14px;max-width:440px;width:100%;padding:20px 22px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-                <h3 style="margin:0;font-size:16px;">⚙️ ${isEn ? 'Prices, Budget & Cache' : 'Preços, Orçamento & Cache'}</h3>
-                <button type="button" onclick="document.getElementById('usagePricingModal')?.remove()" style="background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer;">✕</button>
+        <div role="dialog" aria-modal="true" class="usage-help-dialog usage-pricing-dialog">
+            <div class="usage-help-header">
+                <div>
+                    <div class="usage-help-kicker">${isEn ? 'SETTINGS · AI ECONOMY' : 'CONFIGURAÇÕES · ECONOMIA DE IA'}</div>
+                    <h3 class="usage-help-title">⚙️ ${isEn ? 'Prices, Budget & Cache' : 'Preços, Orçamento & Cache'}</h3>
+                    <p class="usage-help-subtitle">${isEn ? 'Customize exchange rate, monthly spending alert, and local persistent disk cache.' : 'Ajuste a cotação do dólar, o alerta de teto mensal e o cache persistente em disco.'}</p>
+                </div>
+                <button type="button" class="usage-help-close" aria-label="${isEn ? 'Close' : 'Fechar'}">✕</button>
             </div>
-            <div style="display:flex;flex-direction:column;gap:12px;font-size:13px;">
-                <label style="display:flex;flex-direction:column;gap:4px;">
-                    <span style="color:#cbd5e1;">${isEn ? 'Manual USD → BRL exchange rate' : 'Taxa manual USD → BRL'}</span>
-                    <input id="usageBrlRateInput" type="number" step="0.05" min="0.1" value="${pricing.brlRate ?? 5.5}" style="background:#1e293b;border:1px solid rgba(148,163,184,0.3);border-radius:8px;padding:8px 10px;color:#f8fafc;">
-                </label>
-                <label style="display:flex;flex-direction:column;gap:4px;">
-                    <span style="color:#cbd5e1;">${isEn ? 'Monthly budget alert (USD · 0 = off)' : 'Alerta de orçamento mensal (USD · 0 = desativado)'}</span>
-                    <input id="usageBudgetUsdInput" type="number" step="1" min="0" value="${pricing.monthlyBudgetUsd ?? 0}" style="background:#1e293b;border:1px solid rgba(148,163,184,0.3);border-radius:8px;padding:8px 10px;color:#f8fafc;">
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:4px;">
+            <div class="usage-help-list">
+                <div class="usage-pricing-grid">
+                    <div class="usage-pricing-field">
+                        <label class="usage-pricing-label" for="usageBrlRateInput">💱 ${isEn ? 'USD → BRL Exchange Rate' : 'Taxa USD → BRL'}</label>
+                        <div class="usage-rate-row">
+                            <input id="usageBrlRateInput" class="usage-pricing-input" type="number" step="0.01" min="0.1" value="${initRate}">
+                            <button type="button" id="usageFetchFxBtn" class="usage-fx-btn" onclick="fetchLiveUsdBrlRate(this)" title="${isEn ? 'Fetch live USD → BRL rate (0 AI tokens, free public API)' : 'Buscar cotação atual do dólar (0 tokens de IA, API pública gratuita)'}">
+                                🔄 ${isEn ? 'Live rate' : 'Cotação atual'}
+                            </button>
+                        </div>
+                        <span id="usageBrlRateHelp" class="usage-pricing-help">${isEn ? 'Used when viewing costs in BRL.' : 'Usada ao alternar a exibição de custos para BRL.'}</span>
+                    </div>
+                    <label class="usage-pricing-field">
+                        <span class="usage-pricing-label">🎯 ${isEn ? 'Monthly Budget Alert (USD)' : 'Teto de Orçamento Mensal (USD)'}</span>
+                        <input id="usageBudgetUsdInput" class="usage-pricing-input" type="number" step="1" min="0" value="${initBudget}">
+                        <span id="usageBudgetBrlPreview" class="usage-pricing-help"></span>
+                    </label>
+                </div>
+
+                <div class="usage-pricing-toggle" onclick="if (event.target.tagName !== 'INPUT' && !event.target.closest('button')) { const cb = document.getElementById('usagePersistCacheInput'); if (cb) cb.checked = !cb.checked; }">
                     <input id="usagePersistCacheInput" type="checkbox" ${pricing.persistCache !== false ? 'checked' : ''}>
-                    <span style="color:#cbd5e1;">${isEn ? 'Enable persistent disk cache (.brain-telemetry/cache/)' : 'Ativar cache persistente em disco (.brain-telemetry/cache/)'}</span>
-                </label>
-                <div style="font-size:11.5px;color:#94a3b8;line-height:1.45;">
-                    ${isEn
-                        ? 'Model unit prices can also be customized directly in config/ai-pricing.json.'
-                        : 'Os preços unitários por modelo também podem ser editados em config/ai-pricing.json.'}
+                    <div style="flex:1; min-width:0;">
+                        <div class="usage-help-head" style="margin-bottom:4px;">
+                            <span class="usage-help-item-title">💾 ${isEn ? 'Persistent disk cache' : 'Cache persistente em disco'}</span>
+                            <span class="usage-help-tag ok">${isEn ? '0 tokens on repeats' : '0 tokens em repetições'}</span>
+                        </div>
+                        <p class="usage-help-desc" style="margin:0 0 8px;">
+                            ${isEn
+                                ? 'Saves AI responses locally in temporary JSON files. When the same prompt is repeated (even after restarting the server), the Brain reuses the saved answer in 0ms without spending new tokens. Already gitignored.'
+                                : 'Salva localmente as respostas da IA em arquivos temporários. Quando o mesmo prompt for repetido (mesmo após reiniciar o servidor), o Cérebro reutiliza a resposta em 0ms sem gastar novos tokens — e a pasta já é ignorada pelo Git.'}
+                        </p>
+                        <div class="usage-pricing-path-row">
+                            <span class="usage-pricing-help">${isEn ? 'Folder on disk:' : 'Pasta no disco:'}</span>
+                            <button type="button" class="usage-path-link" onclick="openUsageLocalPath('.brain-telemetry/cache', event)" title="${isEn ? 'Open cache folder in file explorer' : 'Abrir pasta de cache no explorador de arquivos'}">
+                                📂 .brain-telemetry/cache/ ↗
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="usage-help-note usage-pricing-note" style="margin-top:0;">
+                    <span>📝 ${isEn ? 'Unit prices per model can also be customized directly in:' : 'Os preços unitários por modelo também podem ser editados diretamente em:'}</span>
+                    <button type="button" class="usage-path-link" onclick="openUsageLocalPath('config/ai-pricing.json', event)" title="${isEn ? 'Reveal config/ai-pricing.json in file explorer' : 'Abrir config/ai-pricing.json no explorador de arquivos'}">
+                        📄 config/ai-pricing.json ↗
+                    </button>
                 </div>
             </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:18px;flex-wrap:wrap;">
-                <button type="button" class="usage-btn" onclick="resetUsageHistoryNow()" style="border-color:rgba(239,68,68,0.45);color:#fca5a5;">🧹 ${isEn ? 'Clear History' : 'Limpar Histórico'}</button>
+            <div class="usage-help-footer" style="flex-wrap:wrap;">
+                <button type="button" class="usage-btn" onclick="resetUsageHistoryNow()" style="border-color:rgba(239,68,68,0.42);color:#fca5a5;">🧹 ${isEn ? 'Clear History' : 'Limpar Histórico'}</button>
                 <div style="display:flex;gap:8px;">
-                    <button type="button" class="usage-btn" onclick="document.getElementById('usagePricingModal')?.remove()">${isEn ? 'Cancel' : 'Cancelar'}</button>
+                    <button type="button" class="usage-btn usage-pricing-cancel">${isEn ? 'Cancel' : 'Cancelar'}</button>
                     <button type="button" class="usage-btn accent" onclick="saveUsagePricingSettings()">💾 ${isEn ? 'Save' : 'Salvar'}</button>
                 </div>
             </div>
         </div>
     `;
+
+    const updatePreview = () => {
+        const rate = parseFloat(overlay.querySelector('#usageBrlRateInput')?.value || '5.5') || 5.5;
+        const usd = parseFloat(overlay.querySelector('#usageBudgetUsdInput')?.value || '0') || 0;
+        const prev = overlay.querySelector('#usageBudgetBrlPreview');
+        if (!prev) return;
+        if (usd <= 0) {
+            prev.textContent = isEn ? '0 = alert disabled (warns at 80% when set).' : '0 = alerta desativado (avisa ao atingir 80%).';
+        } else {
+            const brl = (usd * rate).toFixed(2).replace('.', ',');
+            prev.innerHTML = isEn
+                ? `≈ <strong style="color:#34d399;">R$ ${brl}</strong> · warns at 80% (US$ ${(usd * 0.8).toFixed(2)})`
+                : `≈ <strong style="color:#34d399;">R$ ${brl}</strong> · avisa em 80% (US$ ${(usd * 0.8).toFixed(2)})`;
+        }
+    };
+
+    overlay.querySelector('.usage-help-close').onclick = closePricing;
+    overlay.querySelector('.usage-pricing-cancel').onclick = closePricing;
+    overlay.querySelector('#usageBrlRateInput').addEventListener('input', updatePreview);
+    overlay.querySelector('#usageBudgetUsdInput').addEventListener('input', updatePreview);
+    updatePreview();
+
     document.body.appendChild(overlay);
+}
+
+async function fetchLiveUsdBrlRate(btn) {
+    const isEn = getActiveCockpitLang() === 'en';
+    const input = document.getElementById('usageBrlRateInput');
+    const help = document.getElementById('usageBrlRateHelp');
+    if (!input) return;
+
+    const origLabel = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = isEn ? '⏳ Fetching...' : '⏳ Buscando...';
+    }
+
+    try {
+        const res = await fetch('/api/usage/fx-rate');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success || !Number.isFinite(Number(data.rate))) {
+            throw new Error(data.error || (isEn ? 'Could not fetch live exchange rate.' : 'Não foi possível obter a cotação agora.'));
+        }
+        const rate = Number(data.rate);
+        input.value = rate.toFixed(2);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (help) {
+            const brlText = rate.toFixed(2).replace('.', ',');
+            help.innerHTML = isEn
+                ? `✅ <strong style="color:#34d399;">R$ ${brlText}</strong> · ${escapeHtml(data.source || 'FX API')} (${data.cached ? 'cached 5m' : 'live'})`
+                : `✅ <strong style="color:#34d399;">R$ ${brlText}</strong> · ${escapeHtml(data.source || 'API de câmbio')} (${data.cached ? 'cache 5 min' : 'agora'})`;
+        }
+        showToast(
+            isEn ? `💱 Live rate loaded: 1 USD = R$ ${rate.toFixed(2)} (${data.source})` : `💱 Cotação atual carregada: US$ 1 = R$ ${rate.toFixed(2).replace('.', ',')} (${data.source})`,
+            'success',
+            3500
+        );
+    } catch (err) {
+        if (help) {
+            help.textContent = isEn
+                ? '⚠️ Offline or FX service unavailable — keeping your manual rate.'
+                : '⚠️ Sem conexão ou serviço indisponível — mantendo sua taxa manual.';
+        }
+        showToast(err.message, 'info', 4000);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origLabel;
+        }
+    }
 }
 
 async function saveUsagePricingSettings() {
@@ -15457,21 +16600,73 @@ async function saveUsagePricingSettings() {
     }
 }
 
-async function clearUsageCacheNow() {
+function clearUsageCacheNow() {
     const isEn = getActiveCockpitLang() === 'en';
-    try {
-        const res = await fetch('/api/usage/cache/clear', { method: 'POST' });
-        const data = await res.json();
-        showToast(
-            isEn
-                ? `🗑️ Cache cleared (${data.clearedMemory || 0} memory, ${data.clearedDisk || 0} disk).`
-                : `🗑️ Cache limpo (${data.clearedMemory || 0} memória, ${data.clearedDisk || 0} disco).`,
-            'info',
-            4000
-        );
-    } catch (err) {
-        showToast(err.message, 'error', 4500);
-    }
+    const existing = document.getElementById('usageConfirmCacheModal');
+    if (existing) existing.remove();
+
+    const closeConfirm = () => {
+        document.getElementById('usageConfirmCacheModal')?.remove();
+        document.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') closeConfirm(); };
+    document.addEventListener('keydown', onEsc);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'usageConfirmCacheModal';
+    overlay.className = 'usage-help-overlay';
+    overlay.style.zIndex = '10110';
+    overlay.onclick = (e) => { if (e.target === overlay) closeConfirm(); };
+    overlay.innerHTML = `
+        <div role="alertdialog" aria-modal="true" class="usage-help-dialog" style="width:min(540px, calc(100vw - 32px)); max-width:540px;">
+            <div class="usage-help-header">
+                <div>
+                    <div class="usage-help-kicker" style="color:#fbbf24;">${isEn ? 'CONFIRM ACTION' : 'CONFIRMAR AÇÃO'}</div>
+                    <h3 class="usage-help-title">🗑️ ${isEn ? 'Clear AI Response Cache?' : 'Limpar Cache de Respostas da IA?'}</h3>
+                </div>
+                <button type="button" class="usage-help-close" aria-label="${isEn ? 'Close' : 'Fechar'}">✕</button>
+            </div>
+            <div class="usage-help-list">
+                <p class="usage-help-desc">
+                    ${isEn
+                        ? 'This clears temporary cached AI responses in RAM and <button type="button" class="usage-path-link" onclick="openUsageLocalPath(\'.brain-telemetry/cache\', event)" title="Open cache folder in file explorer">📂 .brain-telemetry/cache/ ↗</button> so repeated prompts generate fresh answers from the AI.'
+                        : 'Isso apaga apenas as respostas temporárias em cache na RAM e em <button type="button" class="usage-path-link" onclick="openUsageLocalPath(\'.brain-telemetry/cache\', event)" title="Abrir pasta de cache no explorador de arquivos">📂 .brain-telemetry/cache/ ↗</button>, fazendo com que prompts repetidos gerem respostas novas da IA.'}
+                </p>
+                <div class="usage-help-note" style="margin-top:0;">
+                    🛡️ ${isEn
+                        ? '<strong>Safe action:</strong> never deletes your project or Research Lab <code class="usage-help-code">.md</code> files, your AI Economy history, or your API keys.'
+                        : '<strong>Ação segura:</strong> nunca apaga seus arquivos <code class="usage-help-code">.md</code> de projetos ou do Research Lab, nem o histórico de economia ou suas chaves de API.'}
+                </div>
+            </div>
+            <div class="usage-help-footer">
+                <span class="usage-help-hint">${isEn ? 'Press Esc to cancel' : 'Pressione Esc para cancelar'}</span>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="usage-btn usage-confirm-cancel">${isEn ? 'Cancel' : 'Cancelar'}</button>
+                    <button type="button" class="usage-btn usage-confirm-ok" style="background:rgba(245,158,11,0.18);border-color:rgba(245,158,11,0.48);color:#fde68a;">🗑️ ${isEn ? 'Yes, Clear Cache' : 'Sim, Limpar Cache'}</button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    overlay.querySelector('.usage-help-close').onclick = closeConfirm;
+    overlay.querySelector('.usage-confirm-cancel').onclick = closeConfirm;
+    overlay.querySelector('.usage-confirm-ok').onclick = async () => {
+        closeConfirm();
+        try {
+            const res = await fetch('/api/usage/cache/clear', { method: 'POST' });
+            const data = await res.json();
+            showToast(
+                isEn
+                    ? `🗑️ Cache cleared (${data.clearedMemory || 0} memory, ${data.clearedDisk || 0} disk).`
+                    : `🗑️ Cache limpo (${data.clearedMemory || 0} memória, ${data.clearedDisk || 0} disco).`,
+                'info',
+                4000
+            );
+        } catch (err) {
+            showToast(err.message, 'error', 4500);
+        }
+    };
+    document.body.appendChild(overlay);
 }
 
 function exportUsageCsvNow() {
@@ -15563,33 +16758,84 @@ window.onCockpitLanguageChanged = function onCockpitLanguageChanged() {
     }
 };
 
-async function resetUsageHistoryNow() {
+function resetUsageHistoryNow() {
     const isEn = getActiveCockpitLang() === 'en';
-    const msg = isEn
-        ? 'Clear all local AI usage and savings history (.brain-telemetry/usage-*.jsonl)? This cannot be undone.'
-        : 'Zerar todo o histórico local de consumo e economia de IA (.brain-telemetry/usage-*.jsonl)? Esta ação não pode ser desfeita.';
-    if (!window.confirm(msg)) return;
-    try {
-        const res = await fetch('/api/usage/reset', { method: 'POST' });
-        if (!res.ok) throw new Error(isEn ? 'Failed to clear history.' : 'Falha ao limpar histórico.');
-        document.getElementById('usagePricingModal')?.remove();
-        usageUiState.lastSummary = null;
-        showToast(isEn ? '🧹 Local AI telemetry history cleared.' : '🧹 Histórico local de telemetria zerado.', 'info', 4000);
-        await loadAndRenderUsageDashboard();
-        refreshUsageMiniWidget();
-    } catch (err) {
-        showToast(err.message, 'error', 4500);
-    }
+    const existing = document.getElementById('usageConfirmResetModal');
+    if (existing) existing.remove();
+
+    const closeConfirm = () => {
+        document.getElementById('usageConfirmResetModal')?.remove();
+        document.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') closeConfirm(); };
+    document.addEventListener('keydown', onEsc);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'usageConfirmResetModal';
+    overlay.className = 'usage-help-overlay';
+    overlay.style.zIndex = '10110';
+    overlay.onclick = (e) => { if (e.target === overlay) closeConfirm(); };
+    overlay.innerHTML = `
+        <div role="alertdialog" aria-modal="true" class="usage-help-dialog" style="width:min(520px, calc(100vw - 32px)); max-width:520px;">
+            <div class="usage-help-header">
+                <div>
+                    <div class="usage-help-kicker" style="color:#f87171;">${isEn ? 'CONFIRM ACTION' : 'CONFIRMAR AÇÃO'}</div>
+                    <h3 class="usage-help-title">🧹 ${isEn ? 'Clear AI Economy History?' : 'Zerar Histórico de Economia de IA?'}</h3>
+                </div>
+                <button type="button" class="usage-help-close" aria-label="${isEn ? 'Close' : 'Fechar'}">✕</button>
+            </div>
+            <div class="usage-help-list">
+                <p class="usage-help-desc">
+                    ${isEn
+                        ? 'This removes all local consumption and savings logs in <code class="usage-help-code">.brain-telemetry/usage-*.jsonl</code>. This action cannot be undone.'
+                        : 'Isso apaga todos os registros locais de consumo e economia em <code class="usage-help-code">.brain-telemetry/usage-*.jsonl</code>. Esta ação não pode ser desfeita.'}
+                </p>
+                <div class="usage-help-note" style="margin-top:0;">
+                    🛡️ ${isEn ? 'Your projects, Research Lab files, and API keys are never affected.' : 'Seus projetos, arquivos do Research Lab e chaves de API não são afetados.'}
+                </div>
+            </div>
+            <div class="usage-help-footer">
+                <span class="usage-help-hint">${isEn ? 'Press Esc to cancel' : 'Pressione Esc para cancelar'}</span>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="usage-btn usage-confirm-cancel">${isEn ? 'Cancel' : 'Cancelar'}</button>
+                    <button type="button" class="usage-btn usage-confirm-ok" style="background:rgba(239,68,68,0.2);border-color:rgba(239,68,68,0.5);color:#fca5a5;">🧹 ${isEn ? 'Yes, Clear History' : 'Sim, Zerar Histórico'}</button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    overlay.querySelector('.usage-help-close').onclick = closeConfirm;
+    overlay.querySelector('.usage-confirm-cancel').onclick = closeConfirm;
+    overlay.querySelector('.usage-confirm-ok').onclick = async () => {
+        closeConfirm();
+        try {
+            const res = await fetch('/api/usage/reset', { method: 'POST' });
+            if (!res.ok) throw new Error(isEn ? 'Failed to clear history.' : 'Falha ao limpar histórico.');
+            document.getElementById('usagePricingModal')?.remove();
+            usageUiState.lastSummary = null;
+            showToast(isEn ? '🧹 Local AI telemetry history cleared.' : '🧹 Histórico local de telemetria zerado.', 'info', 4000);
+            await loadAndRenderUsageDashboard();
+            refreshUsageMiniWidget();
+        } catch (err) {
+            showToast(err.message, 'error', 4500);
+        }
+    };
+    document.body.appendChild(overlay);
 }
 
 window.showUsageView = showUsageView;
 window.resetUsageHistoryNow = resetUsageHistoryNow;
 window.toggleUsageCurrency = toggleUsageCurrency;
 window.setUsageFilter = setUsageFilter;
+window.resetUsageFilters = resetUsageFilters;
+window.setUsageFeedFilter = setUsageFeedFilter;
+window.showMoreUsageFeed = showMoreUsageFeed;
 window.handleUsageTelemetryUpdated = handleUsageTelemetryUpdated;
 window.openUsageMethodologyModal = openUsageMethodologyModal;
 window.openUsageSectionHelp = openUsageSectionHelp;
 window.openUsagePricingModal = openUsagePricingModal;
+window.openUsageLocalPath = openUsageLocalPath;
+window.fetchLiveUsdBrlRate = fetchLiveUsdBrlRate;
 window.saveUsagePricingSettings = saveUsagePricingSettings;
 window.clearUsageCacheNow = clearUsageCacheNow;
 window.exportUsageCsvNow = exportUsageCsvNow;

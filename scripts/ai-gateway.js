@@ -1311,10 +1311,27 @@ function parseJsonLoose(text) {
 /**
  * Funções de alto nível para o Research Lab
  */
+function normalizePlainPromptText(raw) {
+    return String(raw || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+        .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+        .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/__(.*?)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^(\s*)\*\s+/gm, '$1- ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 async function refineResearchPrompt(userText, projectContext, options = {}) {
     const lang = resolveLang(options.lang);
+    const plainRule = lang === 'en'
+        ? '\n\nFORMAT RULE: Return clean plain text ONLY (no Markdown syntax: never use **, ###, ---, or backticks). Use plain section titles on their own line, blank lines between sections, and simple "- " bullet items.'
+        : '\n\nREGRA DE FORMATO: Retorne APENAS texto simples limpo (sem sintaxe Markdown: nunca use **, ###, --- ou crases). Use títulos simples em linha própria, linhas em branco entre seções e listas com "- ".';
     const result = await chatCompletion([
-        { role: 'system', content: SYSTEM_PROMPTS.refinePrompt(projectContext, lang) },
+        { role: 'system', content: SYSTEM_PROMPTS.refinePrompt(projectContext, lang) + plainRule },
         { role: 'user', content: userText }
     ], { temperature: 0.7, maxTokens: 2048, stage: 'refine', project: options.project || '', lang });
 
@@ -1330,7 +1347,7 @@ async function refineResearchPrompt(userText, projectContext, options = {}) {
     }
 
     return {
-        refined: result.content,
+        refined: normalizePlainPromptText(result.content),
         usage: result.usage,
         model: result.model,
         provider: result.provider

@@ -2698,7 +2698,7 @@
     <!-- Modal 2: Ajustar Prompt Vivo & Histórico de Versões -->
     <div id="promptVivoModal" class="editor-modal-backdrop" style="display: none;"
         onclick="handlePromptVivoBackdropClick(event)">
-        <div class="research-modal-card" role="dialog" aria-modal="true" aria-labelledby="pvModalTitle">
+        <div class="research-modal-card pv-modal-card" id="pvModalCard" role="dialog" aria-modal="true" aria-labelledby="pvModalTitle">
             <div class="rl-modal-header">
                 <div class="rl-modal-title-group">
                     <span class="rl-modal-badge">✏️ PROMPT VIVO &middot; VERSIONAMENTO</span>
@@ -2706,30 +2706,97 @@
                     <p class="rl-modal-sub" id="pvModalSub">Altere o briefing a qualquer momento. Versões anteriores são
                         preservadas no histórico.</p>
                 </div>
-                <button class="editor-close-btn" onclick="closePromptVivoModal()" aria-label="Fechar">✕</button>
+                <div class="pv-header-actions">
+                    <button type="button" id="btnPvExpand" class="pv-expand-btn" onclick="togglePromptVivoExpand()"
+                        title="Expandir modal para melhor leitura">⛶ Expandir</button>
+                    <button type="button" class="editor-close-btn" onclick="closePromptVivoModal()" aria-label="Fechar">✕</button>
+                </div>
             </div>
 
-            <div class="rl-modal-body">
-                <form id="pvEditForm" onsubmit="submitPromptVivoUpdate(event)">
-                    <div class="rl-form-group">
+            <div class="rl-modal-body pv-modal-body">
+                <form id="pvEditForm" class="pv-form-flex" onsubmit="submitPromptVivoUpdate(event)">
+                    <div class="rl-form-group pv-editor-group">
                         <div class="rl-label-row">
-                            <label class="rl-form-label" for="pvTextarea">
-                                Definição Atual do Laboratório
-                            </label>
+                            <div class="pv-label-left">
+                                <label class="rl-form-label" for="pvTextarea">
+                                    Definição Atual do Laboratório
+                                </label>
+                                <span id="pvWordStats" class="pv-word-stats"></span>
+                            </div>
                             <button type="button" class="btn-ai-magic" id="btnPvAiRefine" onclick="triggerPvAiRefine()">
                                 <span class="ai-sparkles">✨</span>
                                 <span>Refinar com IA</span>
                                 <span class="ai-spinner" style="display:none"></span>
                             </button>
                         </div>
-                        <textarea id="pvTextarea" class="rl-form-textarea" rows="5" required></textarea>
+
+                        <!-- Abas de Revisão de Refinamento com IA -->
+                        <div id="pvRefineTabsBar" class="pv-refine-tabs-bar" style="display: none;" role="tablist">
+                            <div class="pv-tabs-group">
+                                <button type="button" class="pv-tab-btn" id="pvTabCurrent" data-pv-tab="current" onclick="setPvActiveTab('current')">📄 Texto Atual</button>
+                                <button type="button" class="pv-tab-btn active" id="pvTabSuggested" data-pv-tab="suggested" onclick="setPvActiveTab('suggested')">✨ Sugestão da IA</button>
+                                <button type="button" class="pv-tab-btn" id="pvTabCompare" data-pv-tab="compare" onclick="setPvActiveTab('compare')">◫ Comparar Lado a Lado</button>
+                            </div>
+                            <span id="pvRefineDelta" class="pv-refine-delta"></span>
+                        </div>
+
+                        <!-- Palco do Editor -->
+                        <div class="pv-editor-stage">
+                            <div id="pvPaneCurrent" class="pv-pane active">
+                                <textarea id="pvTextarea" class="rl-form-textarea pv-main-textarea" rows="12" required oninput="updatePvWordStats()"></textarea>
+                            </div>
+                            <div id="pvPaneSuggested" class="pv-pane" style="display: none;">
+                                <textarea id="pvSuggestedTextarea" class="rl-form-textarea pv-main-textarea pv-suggested-textarea" rows="12" oninput="syncPvSuggestedFromTab(this.value)"></textarea>
+                            </div>
+                            <div id="pvPaneCompare" class="pv-pane pv-compare-grid" style="display: none;">
+                                <div class="pv-compare-col">
+                                    <div class="pv-compare-head">
+                                        <span>📄 Texto Atual (original)</span>
+                                        <span class="pv-diff-legend"><span class="pv-diff-dot del"></span> removido</span>
+                                    </div>
+                                    <div id="pvCompareCurrent" class="pv-compare-pre"></div>
+                                </div>
+                                <div class="pv-compare-col suggested">
+                                    <div class="pv-compare-head">
+                                        <span>✨ Sugestão da IA</span>
+                                        <span class="pv-compare-head-right">
+                                            <span class="pv-diff-legend"><span class="pv-diff-dot add"></span> novo / alterado</span>
+                                            <button type="button" id="btnPvToggleCompareEdit" class="pv-compare-mode-btn" onclick="togglePvCompareEditMode()">✏️ Editar</button>
+                                        </span>
+                                    </div>
+                                    <div id="pvCompareDiffView" class="pv-compare-pre pv-compare-diff"></div>
+                                    <textarea id="pvCompareSuggested" class="rl-form-textarea pv-compare-textarea" style="display: none;" oninput="syncPvSuggestedFromCompare(this.value)"></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Barra de Aprovação Humana do Refinamento -->
+                        <div id="pvApprovalBar" class="pv-approval-bar" style="display: none;">
+                            <span class="pv-approval-msg" id="pvApprovalMsg">✨ Sugestão pronta: aprove para aplicar no editor ou descarte para manter o texto atual.</span>
+                            <div class="pv-approval-actions">
+                                <button type="button" class="pv-btn-discard" onclick="discardPvAiRefinement()">✕ Descartar</button>
+                                <button type="button" class="pv-btn-approve" onclick="approvePvAiRefinement()">✓ Aprovar e Usar</button>
+                            </div>
+                        </div>
                     </div>
 
-                    <!-- Histórico de Versões (Timeline) -->
-                    <div class="pv-history-section">
-                        <h4 class="pv-history-title">📜 Histórico de Definições Desta Pesquisa</h4>
-                        <div class="pv-timeline" id="pvTimelineList">
-                            <!-- Populated dynamically -->
+                    <!-- Histórico Minimalista & Compacto -->
+                    <div class="pv-history-compact">
+                        <div class="pv-history-bar">
+                            <span class="pv-history-bar-lbl">📜 Histórico:</span>
+                            <div class="pv-chips-row" id="pvTimelineList">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                        <div id="pvVersionPreview" class="pv-version-preview" style="display: none;">
+                            <div class="pv-version-preview-head">
+                                <span id="pvVersionPreviewTitle" class="pv-version-preview-title"></span>
+                                <div class="pv-version-preview-actions">
+                                    <button type="button" class="pv-btn-restore" id="btnPvRestoreVer" onclick="restorePvHistoryVersion()">↺ Restaurar esta versão</button>
+                                    <button type="button" class="pv-btn-close-preview" onclick="closePvHistoryPreview()" title="Fechar prévia">✕</button>
+                                </div>
+                            </div>
+                            <div id="pvVersionPreviewText" class="pv-version-preview-text"></div>
                         </div>
                     </div>
 

@@ -7,6 +7,29 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.6.2] — 2026-12-16
+
+### 🔬 Autonomous Research Lab — Explorer `⊞ Cards ⇄ ☰ Lista` & Prompt Vivo com Revisão IA
+- **Explorer de Pesquisas (`docs/brain-ui/app.js` e `style.css`)**:
+  - Nova barra de busca (`/` para focar), filtros por status/camada, ordenação dinâmica, contador ao vivo e alternância **`⊞ Cards ⇄ ☰ Lista`** persistida em `localStorage` (`asb_research_view_mode`).
+  - **Cards Clean v3**: título em largura total no topo, descrição limpa sem artefatos Markdown (até 3 linhas), linha de telemetria com pill semântico (`● Parcial` âmbar / `● Concluído` verde), tag `Prompt vX`, barra de progresso fina e rodapé unificado em linha única (`✏️`, `🧩`, `📄`, `🔮`, `📂`, `|`, `🗑️` + CTA `▶ Retomar` / `↻ Atualizar`).
+  - **Lista Compacta alinhada em 5 colunas**: clique direto no título para abrir o Overview, coluna discreta de versão (`v1`..`vN`), cores semânticas consistentes para progresso parcial e CTA unificado ao estilo do card.
+- **Prompt Vivo · Versionamento (`docs/brain-ui/index.html`, `app.js`, `style.css`, `scripts/ai-gateway.js`)**:
+  - Botão **`⛶ Expandir` / `🗗 Reduzir`** (`94vw × 91vh`), editor amplo com contador de palavras/caracteres e histórico minimalista em linha única de chips clicáveis com prévia e restauração real (`item.text || item.definition`).
+  - **Refinamento não-destrutivo com IA (`✨ Refinar com IA`)**: abre direto na aba **`✨ Sugestão da IA`** com alternância em 1 clique para **`📄 Texto Atual`** ou **`◫ Comparar Lado a Lado`**, destaque visual de diferenças palavra-a-palavra em 0ms (amarelo para adições/alterações e rosa tachado para remoções), alternância `✏️ Editar ⇄ ✨ Ver Destaques`, saída padronizada em texto limpo sem Markdown (`normalizePlainPromptText` / `formatPlainPromptText`) e aprovação explícita **`✓ Aprovar e Usar`** / **`✕ Descartar`**.
+
+### 💚 Economia & Consumo de IA — Cota ao Vivo, Modais Premium & Cotação USD → BRL Blindada
+- **Saúde da Cota ao Vivo (`docs/brain-ui/app.js` e `style.css`)**:
+  - Substituída a linha técnica `TPM/RPM` por **2 medidores independentes e legíveis** (*Tokens disponíveis / min* e *Requisições disponíveis / min* com `X livres de Y`), badge semântico (`● Folga saudável`, `● Atenção`, `● Perto do limite`, `● Cota renovada (100%)`) e **contagem regressiva automática no cliente (0 tokens gastos)** que retorna as barras suavemente para **100%** ao fim da janela de 1 minuto.
+- **Modais Educativos `?`, `ⓘ Como calculamos` e `⚙️ Preços, Orçamento & Cache`**:
+  - Novo layout em mini-cards estruturados (`760px`–`780px`, responsivo `min(..., calc(100vw - 32px))`, fechamento por `Esc` e backdrop), legenda visual de cores da cota, prévia ao vivo do orçamento em `R$`, links clicáveis que abrem **`📂 .brain-telemetry/cache/ ↗`** e **`📄 config/ai-pricing.json ↗`** direto no Explorador de Arquivos (`/api/system/open-folder`), inputs numéricos com `color-scheme: dark;` e modais de confirmação estilizados para **`🧹 Limpar Histórico`** e **`🗑️ Limpar Cache`** (substituindo `window.confirm`).
+- **Feed `🕑 Atividade recente` & Filtros Inteligentes**:
+  - Pills de filtro instantâneo (`Todos`, `🔥 Consumo`, `💚 Economia`, `⚠️ Alertas`) com contadores, botão **`↓ Mostrar mais`**, botão **`✕ Limpar filtros`** quando algum filtro global estiver ativo, empty-state contextual e badge legível **`🟢 Medido + 🟡 Est.`** no card `💚 Economizado`.
+- **Cotação Atual USD → BRL com Rigor Antihacker (`GET /api/usage/fx-rate` em `server.js`)**:
+  - Botão **`🔄 Cotação atual`** (0 tokens de IA, sem chave de API) com cadeia de fallback em allowlist imutável HTTPS (`economia.awesomeapi.com.br` → `api.frankfurter.dev` → `open.er-api.com`), bloqueio total de redirects (zero SSRF), TLS estrito (`rejectUnauthorized: true`), timeout de `4,5s`, teto de `16 KB` por resposta, validação de `Content-Type: application/json`, faixa sanitária `1.00–30.00` e cache em memória de 5 minutos.
+
+---
+
 ## [1.6.1] — 2026-12-13
 
 ### ⏱️ Auto-Retomada Inteligente com Relógio Orbital SVG & Budget por Progresso (ADR-G014)
