@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-12-10",
+  "updatedAt": "2026-12-16",
   "currency": "USD",
-  "brlRate": 5.5,
+  "brlRate": 5.79,
   "monthlyBudgetUsd": 0,
   "persistCache": true,
   "providerConsoles": {
@@ -14,31 +14,135 @@
     "custom": ""
   },
   "models": {
-    "gpt-4o": { "inputPer1M": 2.5, "outputPer1M": 10.0, "source": "reference" },
-    "gpt-4o-mini": { "inputPer1M": 0.15, "outputPer1M": 0.6, "source": "reference" },
-    "gpt-4.1": { "inputPer1M": 2.0, "outputPer1M": 8.0, "source": "reference" },
-    "gpt-4.1-mini": { "inputPer1M": 0.4, "outputPer1M": 1.6, "source": "reference" },
-    "o1": { "inputPer1M": 15.0, "outputPer1M": 60.0, "source": "reference" },
-    "o3-mini": { "inputPer1M": 1.1, "outputPer1M": 4.4, "source": "reference" },
-    "claude-3-5-sonnet": { "inputPer1M": 3.0, "outputPer1M": 15.0, "source": "reference" },
-    "claude-3-7-sonnet": { "inputPer1M": 3.0, "outputPer1M": 15.0, "source": "reference" },
-    "claude-sonnet-4": { "inputPer1M": 3.0, "outputPer1M": 15.0, "source": "reference" },
-    "claude-3-5-haiku": { "inputPer1M": 0.8, "outputPer1M": 4.0, "source": "reference" },
-    "claude-3-opus": { "inputPer1M": 15.0, "outputPer1M": 75.0, "source": "reference" },
-    "gemini-2.0-flash": { "inputPer1M": 0.1, "outputPer1M": 0.4, "source": "reference" },
-    "gemini-2.5-flash": { "inputPer1M": 0.15, "outputPer1M": 0.6, "source": "reference" },
-    "gemini-2.5-pro": { "inputPer1M": 1.25, "outputPer1M": 10.0, "source": "reference" },
-    "gemini-flash": { "inputPer1M": 0.1, "outputPer1M": 0.4, "source": "reference" },
-    "gemini-pro": { "inputPer1M": 1.25, "outputPer1M": 5.0, "source": "reference" },
-    "llama-3.3-70b": { "inputPer1M": 0.59, "outputPer1M": 0.79, "source": "reference" },
-    "llama-3.1-8b": { "inputPer1M": 0.05, "outputPer1M": 0.08, "source": "reference" },
-    "gpt-oss-120b": { "inputPer1M": 0.15, "outputPer1M": 0.6, "source": "reference" },
-    "gpt-oss-20b": { "inputPer1M": 0.07, "outputPer1M": 0.3, "source": "reference" },
-    "qwen3": { "inputPer1M": 0.2, "outputPer1M": 0.6, "source": "reference" },
-    "qwen-2.5": { "inputPer1M": 0.2, "outputPer1M": 0.6, "source": "reference" },
-    "deepseek-r1": { "inputPer1M": 0.55, "outputPer1M": 2.19, "source": "reference" },
-    "deepseek-chat": { "inputPer1M": 0.27, "outputPer1M": 1.1, "source": "reference" },
-    "mixtral": { "inputPer1M": 0.24, "outputPer1M": 0.24, "source": "reference" },
-    "gemma": { "inputPer1M": 0.07, "outputPer1M": 0.07, "source": "reference" }
+    "gpt-4o": {
+      "inputPer1M": 2.5,
+      "outputPer1M": 10,
+      "source": "reference"
+    },
+    "gpt-4o-mini": {
+      "inputPer1M": 0.15,
+      "outputPer1M": 0.6,
+      "source": "reference"
+    },
+    "gpt-4.1": {
+      "inputPer1M": 2,
+      "outputPer1M": 8,
+      "source": "reference"
+    },
+    "gpt-4.1-mini": {
+      "inputPer1M": 0.4,
+      "outputPer1M": 1.6,
+      "source": "reference"
+    },
+    "o1": {
+      "inputPer1M": 15,
+      "outputPer1M": 60,
+      "source": "reference"
+    },
+    "o3-mini": {
+      "inputPer1M": 1.1,
+      "outputPer1M": 4.4,
+      "source": "reference"
+    },
+    "claude-3-5-sonnet": {
+      "inputPer1M": 3,
+      "outputPer1M": 15,
+      "source": "reference"
+    },
+    "claude-3-7-sonnet": {
+      "inputPer1M": 3,
+      "outputPer1M": 15,
+      "source": "reference"
+    },
+    "claude-sonnet-4": {
+      "inputPer1M": 3,
+      "outputPer1M": 15,
+      "source": "reference"
+    },
+    "claude-3-5-haiku": {
+      "inputPer1M": 0.8,
+      "outputPer1M": 4,
+      "source": "reference"
+    },
+    "claude-3-opus": {
+      "inputPer1M": 15,
+      "outputPer1M": 75,
+      "source": "reference"
+    },
+    "gemini-2.0-flash": {
+      "inputPer1M": 0.1,
+      "outputPer1M": 0.4,
+      "source": "reference"
+    },
+    "gemini-2.5-flash": {
+      "inputPer1M": 0.15,
+      "outputPer1M": 0.6,
+      "source": "reference"
+    },
+    "gemini-2.5-pro": {
+      "inputPer1M": 1.25,
+      "outputPer1M": 10,
+      "source": "reference"
+    },
+    "gemini-flash": {
+      "inputPer1M": 0.1,
+      "outputPer1M": 0.4,
+      "source": "reference"
+    },
+    "gemini-pro": {
+      "inputPer1M": 1.25,
+      "outputPer1M": 5,
+      "source": "reference"
+    },
+    "llama-3.3-70b": {
+      "inputPer1M": 0.59,
+      "outputPer1M": 0.79,
+      "source": "reference"
+    },
+    "llama-3.1-8b": {
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.08,
+      "source": "reference"
+    },
+    "gpt-oss-120b": {
+      "inputPer1M": 0.15,
+      "outputPer1M": 0.6,
+      "source": "reference"
+    },
+    "gpt-oss-20b": {
+      "inputPer1M": 0.07,
+      "outputPer1M": 0.3,
+      "source": "reference"
+    },
+    "qwen3": {
+      "inputPer1M": 0.2,
+      "outputPer1M": 0.6,
+      "source": "reference"
+    },
+    "qwen-2.5": {
+      "inputPer1M": 0.2,
+      "outputPer1M": 0.6,
+      "source": "reference"
+    },
+    "deepseek-r1": {
+      "inputPer1M": 0.55,
+      "outputPer1M": 2.19,
+      "source": "reference"
+    },
+    "deepseek-chat": {
+      "inputPer1M": 0.27,
+      "outputPer1M": 1.1,
+      "source": "reference"
+    },
+    "mixtral": {
+      "inputPer1M": 0.24,
+      "outputPer1M": 0.24,
+      "source": "reference"
+    },
+    "gemma": {
+      "inputPer1M": 0.07,
+      "outputPer1M": 0.07,
+      "source": "reference"
+    }
   }
 }
