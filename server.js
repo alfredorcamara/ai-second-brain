@@ -2799,6 +2799,7 @@ External repository linked to AI Second Brain.
     // PERGUNTE AO CÉREBRO — Q&A Semântico & Busca com Citações
     // ============================================================
     if (pathname === '/api/brain/ask' && req.method === 'POST') {
+        const reqLang = getRequestLang(req);
         const sendJson = (status, payload) => {
             res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify(payload));
@@ -2811,31 +2812,38 @@ External repository linked to AI Second Brain.
             const query = (body.query || '').trim();
 
             if (!query) {
-                sendJson(400, { success: false, error: 'A pergunta não pode ficar vazia.' });
+                sendJson(400, { success: false, error: reqLang === 'en' ? 'Question cannot be empty.' : 'A pergunta não pode ficar vazia.' });
                 return;
             }
 
             const projectTarget = body.projectName || body.scope || '';
             const categoryTarget = body.categoryFilter || body.category || '';
-            console.log(`🔍 [Pergunte ao Cérebro] Consulta recebida: "${query}" (projeto: ${projectTarget || 'geral'}, categoria: ${categoryTarget || 'todas'})`);
+            const preRetrievedSources = Array.isArray(body.preRetrievedSources) ? body.preRetrievedSources : null;
+            console.log(`🔍 [Pergunte ao Cérebro] Consulta recebida: "${query}" (projeto: ${projectTarget || 'geral'}, categoria: ${categoryTarget || 'todas'}${preRetrievedSources ? `, retomada Etapa 2 com ${preRetrievedSources.length} fontes` : ''})`);
             const answer = await brainSearch.askBrain(ROOT_DIR, query, {
                 projectName: projectTarget,
                 categoryFilter: categoryTarget,
-                fastOnly: !!body.fastOnly
+                fastOnly: !!body.fastOnly,
+                preRetrievedSources
             });
 
             sendJson(200, answer);
         } catch (err) {
             console.error('❌ [Pergunte ao Cérebro] Erro:', err.message);
-            const status = err.statusCode === 429 || err.quotaExceeded ? 429 : (err.statusCode || 500);
-            sendJson(status, {
-                success: false,
-                error: err.message,
-                quotaExceeded: status === 429 || !!err.quotaExceeded,
-                isRateLimit: status === 429 || !!err.isRateLimit,
-                statusCode: status,
-                retryAfter: err.retryAfter || null,
-                providerName: err.providerName || null
+            const cfg = typeof aiGateway.getConfig === 'function' ? aiGateway.getConfig() : {};
+            const formatted = formatAiErrorResponse(err, {
+                lang: reqLang,
+                stage: 'ask-brain',
+                provider: err.provider || cfg.provider,
+                providerName: err.providerName || cfg.providerName,
+                model: err.model || cfg.model
+            });
+            const partialSources = Array.isArray(err.partialSources) ? err.partialSources : [];
+            sendJson(formatted.statusCode || 500, {
+                ...formatted.body,
+                partialSources,
+                totalFound: err.totalFound || partialSources.length,
+                synthesizedCount: err.synthesizedCount || Math.min(partialSources.length, 5)
             });
         }
         return;

@@ -96,14 +96,80 @@ function runTests() {
         fs.writeFileSync(path.join(watchDir, 'PROJECT.md'), '# W\n[E](./currentState.md)\n', 'utf-8');
         const watchRes = healProjectFileEvent(watchDir, path.join(watchDir, 'currentState.md'), tmpRoot);
         assert.strictEqual(watchRes.renamed.length, 1, 'Watcher event deve renomear contrato');
-        assert.strictEqual(watchRes.fixedLinks.length, 1, 'Watcher event deve corrigir link em PROJECT.md');
+        assert(watchRes.fixedLinks.length >= 1, 'Watcher event deve corrigir link em PROJECT.md');
         assert(fs.readFileSync(path.join(watchDir, 'PROJECT.md'), 'utf-8').includes('[E](./CURRENT_STATE.md)'));
 
-        // 7. healAllProjects não deve quebrar com pastas vazias ou inexistentes
+        // 7. Auto-cura da seção `## Links de Governança` (casos reais: IntegracaoSolaris4 e sap-system-info-api)
+        const govDir1 = path.join(tmpRoot, 'projects', 'SolarisReal');
+        fs.mkdirSync(path.join(govDir1, 'DECISIONS'), { recursive: true });
+        fs.mkdirSync(path.join(govDir1, 'MEMORY', 'sessions'), { recursive: true });
+        fs.writeFileSync(path.join(govDir1, 'CURRENT_STATE.md'), '# Estado\n', 'utf-8');
+        fs.writeFileSync(path.join(govDir1, 'ARCHITECTURE.md'), '# Arq\n', 'utf-8');
+        fs.writeFileSync(path.join(govDir1, 'LESSONS_LEARNED.md'), '# Licoes\n', 'utf-8');
+        fs.writeFileSync(
+            path.join(govDir1, 'PROJECT.md'),
+            [
+                '# IntegracaoSolaris4',
+                '',
+                '## Visão Geral',
+                'Orquestrador SAP.',
+                '',
+                '## Links de Governança',
+                '- [Repositório de Código](https://github.com/org/integracao-solaris-4)',
+                '- [Repositório Oficial](https://github.com/coca-cola/integracao-solaris-4)',
+                '- [Documentação de API (Swagger)](/docs/api-spec)',
+                '- [Board de Acompanhamento](/projects/solaris4)',
+                ''
+            ].join('\n'),
+            'utf-8'
+        );
+
+        const govRes1 = healProject(govDir1, tmpRoot);
+        assert(govRes1.totalHealed > 0, 'Deve curar placeholders e inserir links oficiais');
+        const govAfter1 = fs.readFileSync(path.join(govDir1, 'PROJECT.md'), 'utf-8');
+        assert(!govAfter1.includes('/docs/api-spec'), 'Deve remover link quebrado /docs/api-spec');
+        assert(!govAfter1.includes('/projects/solaris4'), 'Deve remover link quebrado /projects/solaris4');
+        assert(!govAfter1.includes('github.com/org/'), 'Deve remover URL ficticia github.com/org/');
+        assert(govAfter1.includes('https://github.com/coca-cola/integracao-solaris-4'), 'Deve preservar URL real do repositorio');
+        assert(govAfter1.includes('## Links & Governança'), 'Deve padronizar titulo da secao');
+        assert(govAfter1.includes('- Estado Atual: [CURRENT_STATE.md](CURRENT_STATE.md)'), 'Deve incluir CURRENT_STATE.md');
+        assert(govAfter1.includes('- Arquitetura: [ARCHITECTURE.md](ARCHITECTURE.md)'), 'Deve incluir ARCHITECTURE.md');
+        assert(govAfter1.includes('- Lições Aprendidas: [LESSONS_LEARNED.md](LESSONS_LEARNED.md)'), 'Deve incluir LESSONS_LEARNED.md');
+        assert(govAfter1.includes('- Decisões Técnicas: `DECISIONS/`'), 'Deve incluir DECISIONS/');
+        assert(govAfter1.includes('- Memória de Sessões: `MEMORY/sessions/`'), 'Deve incluir MEMORY/sessions/');
+
+        const govDir2 = path.join(tmpRoot, 'projects', 'SapReal');
+        fs.mkdirSync(path.join(govDir2, 'DECISIONS'), { recursive: true });
+        fs.mkdirSync(path.join(govDir2, 'MEMORY'), { recursive: true });
+        fs.writeFileSync(path.join(govDir2, 'CURRENT_STATE.md'), '# Estado\n', 'utf-8');
+        fs.writeFileSync(path.join(govDir2, 'ARCHITECTURE.md'), '# Arq\n', 'utf-8');
+        fs.writeFileSync(
+            path.join(govDir2, 'PROJECT.md'),
+            [
+                '# sap-system-info-api',
+                '',
+                '## Links de Governança',
+                '- Repositório: [URL_DO_REPO]',
+                '- Documentação SAP JCo: [Link Interno]',
+                ''
+            ].join('\n'),
+            'utf-8'
+        );
+
+        healProject(govDir2, tmpRoot);
+        const govAfter2 = fs.readFileSync(path.join(govDir2, 'PROJECT.md'), 'utf-8');
+        assert(!govAfter2.includes('[URL_DO_REPO]'), 'Deve remover placeholder [URL_DO_REPO]');
+        assert(!govAfter2.includes('[Link Interno]'), 'Deve remover placeholder [Link Interno]');
+        assert(govAfter2.includes('[CURRENT_STATE.md](CURRENT_STATE.md)'), 'Deve adicionar CURRENT_STATE.md');
+        assert(govAfter2.includes('[ARCHITECTURE.md](ARCHITECTURE.md)'), 'Deve adicionar ARCHITECTURE.md');
+        assert(govAfter2.includes('`DECISIONS/`'), 'Deve adicionar DECISIONS/');
+        assert(govAfter2.includes('`MEMORY/`'), 'Deve adicionar MEMORY/');
+
+        // 8. healAllProjects deve ser idempotente em todos os projetos curados
         const allRes = healAllProjects(tmpRoot);
         assert.strictEqual(allRes.totalHealed, 0, 'Todos os projetos ja estao curados');
 
-        console.log('✅ All 7 project-healer resilience tests (case-sensitivity, inline/fenced code safety, conflict guard, watcher event, idempotency) passed!');
+        console.log('✅ All 8 project-healer resilience tests (case-sensitivity, inline/fenced code safety, conflict guard, watcher event, governance links cleanup, idempotency) passed!');
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

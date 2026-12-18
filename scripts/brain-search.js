@@ -319,7 +319,33 @@ async function askBrain(rootDir, query, options = {}) {
     }
 
     const startedAt = Date.now();
-    const retrieved = retrieveRelevantSnippets(rootDir, trimmedQuery, options);
+    let resumedFromStage1 = false;
+    let retrieved = [];
+
+    if (Array.isArray(options.preRetrievedSources) && options.preRetrievedSources.length > 0) {
+        resumedFromStage1 = true;
+        retrieved = options.preRetrievedSources
+            .filter(s => s && typeof s.path === 'string' && typeof s.snippet === 'string')
+            .slice(0, 12)
+            .map(s => ({
+                file: {
+                    id: s.id || s.path,
+                    path: s.path,
+                    name: path.basename(s.path),
+                    title: s.title || path.basename(s.path, '.md'),
+                    category: s.category || 'other',
+                    icon: s.icon || '📄',
+                    content: s.snippet
+                },
+                score: Number(s.score) || 50,
+                snippet: s.snippet
+            }));
+    }
+
+    if (retrieved.length === 0) {
+        resumedFromStage1 = false;
+        retrieved = retrieveRelevantSnippets(rootDir, trimmedQuery, options);
+    }
 
     // Se o usuário solicitou apenas a busca rápida determinística (ex: visualização instantânea de snippets)
     if (options.fastOnly) {
@@ -428,11 +454,6 @@ DIRETRIZES INEGOCIÁVEIS (ZERO FABRICAÇÃO):
         });
     }
 
-    const aiRes = await aiGateway.chatCompletion([
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: promptUser }
-    ], { temperature: 0.1, maxTokens: 1800, stage: 'ask-brain', project: options.projectName || '' });
-
     const sources = retrieved.map((r, idx) => ({
         path: r.file.path,
         title: r.file.title,
@@ -443,6 +464,21 @@ DIRETRIZES INEGOCIÁVEIS (ZERO FABRICAÇÃO):
         isSynthesized: idx < synthesisLimit
     }));
 
+    let aiRes;
+    try {
+        aiRes = await aiGateway.chatCompletion([
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: promptUser }
+        ], { temperature: 0.1, maxTokens: 1800, stage: 'ask-brain', project: options.projectName || '' });
+    } catch (aiErr) {
+        // Preserva 100% do progresso da Etapa 1 (fontes e trechos já recuperados) para retomada sem retrabalho
+        aiErr.partialSources = sources;
+        aiErr.totalFound = retrieved.length;
+        aiErr.synthesizedCount = synthesisLimit;
+        aiErr.stage = 'ask-brain';
+        throw aiErr;
+    }
+
     return {
         success: true,
         query: trimmedQuery,
@@ -451,6 +487,7 @@ DIRETRIZES INEGOCIÁVEIS (ZERO FABRICAÇÃO):
         sources,
         totalFound: retrieved.length,
         synthesizedCount: synthesisLimit,
+        resumedFromStage1,
         model: aiRes.model,
         provider: aiRes.provider,
         usage: aiRes.usage,

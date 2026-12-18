@@ -314,6 +314,199 @@ function healMarkdownFileLinks(filePath, rootDir) {
 }
 
 /**
+ * Sanitiza e padroniza a seção `## Links & Governança` / `## Links de Governança` do `PROJECT.md`:
+ * 1. Remove linhas de links locais quebrados/inventados pela IA (ex: `/docs/api-spec`, `/projects/solaris4`)
+ *    e placeholders fictícios (`[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`),
+ *    preservando 100% dos links reais do projeto (URLs reais e caminhos existentes).
+ * 2. Garante que todos os contratos reais existentes no disco (`CURRENT_STATE.md`, `ARCHITECTURE.md`,
+ *    `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`) estejam listados na seção sem duplicação.
+ */
+function healProjectGovernanceLinks(projectDir, rootDir) {
+    const changes = [];
+    const projectMdPath = path.join(projectDir, 'PROJECT.md');
+    if (!fs.existsSync(projectMdPath)) return changes;
+
+    let rawContent;
+    try {
+        rawContent = fs.readFileSync(projectMdPath, 'utf-8');
+    } catch (_) {
+        return changes;
+    }
+
+    const relSource = normalizePath(path.relative(rootDir, projectMdPath));
+    const eol = rawContent.includes('\r\n') ? '\r\n' : '\n';
+    const contentNorm = rawContent.replace(/\r\n/g, '\n');
+
+    const sectionHeaderRegex = /^##\s+(?:Links\s*(?:&|e|de)?\s*(?:Governan[cç]a|Documenta[cç][aã]o|Documentation|Governance)|Links)\s*$/im;
+    const headerMatch = sectionHeaderRegex.exec(contentNorm);
+
+    const FAKE_EXTERNAL_URL_RE = /^https?:\/\/(?:github\.com\/(?:org|your-org|example|seu-usuario|sua-org|user)\/|example\.com(?:\/|$)|your-repo|url[_-]?do[_-]?repo)/i;
+    const PLACEHOLDER_LINE_RE = /\[(?:URL_DO_REPO|Link\s+Interno|Link|URL|TBD|A\s+definir|Inserir[^\]]*|Your[^\]]*)\](?!\()/i;
+
+    const canonicalSpecs = [
+        {
+            exists: fs.existsSync(path.join(projectDir, 'CURRENT_STATE.md')),
+            tokenRe: /CURRENT_STATE\.md/i,
+            line: '- Estado Atual: [CURRENT_STATE.md](CURRENT_STATE.md)',
+            label: 'CURRENT_STATE.md'
+        },
+        {
+            exists: fs.existsSync(path.join(projectDir, 'ARCHITECTURE.md')),
+            tokenRe: /ARCHITECTURE\.md/i,
+            line: '- Arquitetura: [ARCHITECTURE.md](ARCHITECTURE.md)',
+            label: 'ARCHITECTURE.md'
+        },
+        {
+            exists: fs.existsSync(path.join(projectDir, 'LESSONS_LEARNED.md')),
+            tokenRe: /LESSONS_LEARNED\.md/i,
+            line: '- Lições Aprendidas: [LESSONS_LEARNED.md](LESSONS_LEARNED.md)',
+            label: 'LESSONS_LEARNED.md'
+        },
+        {
+            exists: fs.existsSync(path.join(projectDir, 'DECISIONS')),
+            tokenRe: /DECISIONS\/?/i,
+            line: '- Decisões Técnicas: `DECISIONS/`',
+            label: 'DECISIONS/'
+        },
+        {
+            exists: fs.existsSync(path.join(projectDir, 'MEMORY', 'sessions')),
+            tokenRe: /MEMORY(?:\/sessions)?\/?/i,
+            line: '- Memória de Sessões: `MEMORY/sessions/`',
+            label: 'MEMORY/sessions/'
+        },
+        {
+            exists: !fs.existsSync(path.join(projectDir, 'MEMORY', 'sessions')) && fs.existsSync(path.join(projectDir, 'MEMORY')),
+            tokenRe: /MEMORY\/?/i,
+            line: '- Memória de Sessões: `MEMORY/`',
+            label: 'MEMORY/'
+        }
+    ];
+
+    let updatedNorm = contentNorm;
+
+    if (headerMatch) {
+        const sectionStart = headerMatch.index;
+        const bodyStart = sectionStart + headerMatch[0].length;
+        const afterHeader = contentNorm.slice(bodyStart);
+        const nextHeadingMatch = /\n##\s+/.exec(afterHeader);
+        const sectionEnd = nextHeadingMatch ? bodyStart + nextHeadingMatch.index : contentNorm.length;
+
+        const sectionBody = contentNorm.slice(bodyStart, sectionEnd);
+        const bodyLines = sectionBody.split('\n');
+        const keptLines = [];
+
+        for (const line of bodyLines) {
+            const isBullet = /^\s*[-*]\s+/.test(line);
+            if (!isBullet) {
+                keptLines.push(line);
+                continue;
+            }
+
+            // 1. Verifica links Markdown [texto](destino) na linha
+            const linkMatch = /\[([^\]]+)\]\(([^)]+)\)/.exec(line);
+            if (linkMatch) {
+                const target = linkMatch[2].trim();
+                if (/^https?:\/\//i.test(target)) {
+                    if (FAKE_EXTERNAL_URL_RE.test(target)) {
+                        changes.push({
+                            type: 'LINK_FIXED',
+                            file: relSource,
+                            from: target,
+                            to: '(removido placeholder fictício)'
+                        });
+                        continue;
+                    }
+                    keptLines.push(line);
+                    continue;
+                }
+
+                if (!target.startsWith('#') && !target.startsWith('mailto:') && !target.startsWith('file:///')) {
+                    const targetPathOnly = target.split('#')[0].split('?')[0].trim();
+                    const normalizedTargetPath = normalizePath(targetPathOnly);
+                    const resolved = normalizedTargetPath.startsWith('/')
+                        ? path.join(rootDir, normalizedTargetPath)
+                        : path.resolve(projectDir, normalizedTargetPath);
+                    const targetAsDir = resolved.replace(/[\\/]+$/, '');
+                    const existsOnDisk = fs.existsSync(resolved) || fs.existsSync(targetAsDir);
+                    if (!existsOnDisk) {
+                        changes.push({
+                            type: 'LINK_FIXED',
+                            file: relSource,
+                            from: target,
+                            to: '(removido link quebrado de governança)'
+                        });
+                        continue;
+                    }
+                }
+                keptLines.push(line);
+                continue;
+            }
+
+            // 2. Verifica placeholders sem URL (ex: [URL_DO_REPO], [Link Interno])
+            if (PLACEHOLDER_LINE_RE.test(line)) {
+                changes.push({
+                    type: 'LINK_FIXED',
+                    file: relSource,
+                    from: line.trim(),
+                    to: '(removido placeholder inventado)'
+                });
+                continue;
+            }
+
+            keptLines.push(line);
+        }
+
+        // Remove linhas vazias extras no final da seção antes de injetar links oficiais faltantes
+        while (keptLines.length > 0 && keptLines[keptLines.length - 1].trim() === '') {
+            keptLines.pop();
+        }
+
+        const currentSectionText = keptLines.join('\n');
+        for (const spec of canonicalSpecs) {
+            if (!spec.exists) continue;
+            if (!spec.tokenRe.test(currentSectionText)) {
+                keptLines.push(spec.line);
+                changes.push({
+                    type: 'LINK_FIXED',
+                    file: relSource,
+                    from: '(ausente em Links & Governança)',
+                    to: spec.label
+                });
+            }
+        }
+
+        const rebuiltBody = (keptLines.length > 0 && keptLines[0] === '' ? '' : '\n') + keptLines.join('\n');
+        const rebuiltSection = '## Links & Governança' + rebuiltBody + (nextHeadingMatch ? '\n' : '\n');
+        updatedNorm = contentNorm.slice(0, sectionStart) + rebuiltSection + contentNorm.slice(sectionEnd);
+    } else {
+        const missingCanonical = canonicalSpecs.filter(s => s.exists);
+        if (missingCanonical.length > 0) {
+            const block = '\n\n## Links & Governança\n' + missingCanonical.map(s => s.line).join('\n') + '\n';
+            updatedNorm = contentNorm.trimEnd() + block;
+            for (const spec of missingCanonical) {
+                changes.push({
+                    type: 'LINK_FIXED',
+                    file: relSource,
+                    from: '(seção Links & Governança ausente)',
+                    to: spec.label
+                });
+            }
+        }
+    }
+
+    if (changes.length > 0 && updatedNorm !== contentNorm) {
+        try {
+            const finalText = eol === '\r\n' ? updatedNorm.replace(/\n/g, '\r\n') : updatedNorm;
+            fs.writeFileSync(projectMdPath, finalText, 'utf-8');
+        } catch (_) {
+            return [];
+        }
+    }
+
+    return changes;
+}
+
+/**
  * Executa auto-cura leve para um evento do watcher (O(1) na raiz do projeto + apenas o arquivo alterado).
  */
 function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolve(__dirname, '..')) {
@@ -336,12 +529,14 @@ function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolv
 
     const fixedLinks = targetFile ? healMarkdownFileLinks(targetFile, rootDir) : [];
 
-    // Se um arquivo contratual foi renomeado, também revalida o PROJECT.md do projeto (onde links costumam apontar).
-    if (renamed.length > 0) {
-        const projectMd = path.join(projectDir, 'PROJECT.md');
-        if (fs.existsSync(projectMd) && path.resolve(projectMd) !== path.resolve(targetFile || '')) {
-            fixedLinks.push(...healMarkdownFileLinks(projectMd, rootDir));
-        }
+    // Se um arquivo contratual foi renomeado ou PROJECT.md foi editado, revalida links e seção de governança do PROJECT.md.
+    const projectMd = path.join(projectDir, 'PROJECT.md');
+    const isProjectMdEvent = targetFile && path.resolve(targetFile) === path.resolve(projectMd);
+    if (renamed.length > 0 && fs.existsSync(projectMd) && !isProjectMdEvent) {
+        fixedLinks.push(...healMarkdownFileLinks(projectMd, rootDir));
+    }
+    if (isProjectMdEvent || renamed.length > 0) {
+        fixedLinks.push(...healProjectGovernanceLinks(projectDir, rootDir));
     }
 
     return {
@@ -366,6 +561,7 @@ function healProject(projectDir, rootDir = path.resolve(__dirname, '..')) {
     for (const mdFile of mdFiles) {
         fixedLinks.push(...healMarkdownFileLinks(mdFile, rootDir));
     }
+    fixedLinks.push(...healProjectGovernanceLinks(projectDir, rootDir));
 
     return {
         renamed,
@@ -419,6 +615,7 @@ module.exports = {
     replaceLinkInMarkdownOutsideCode,
     healProjectContractFilenames,
     healMarkdownFileLinks,
+    healProjectGovernanceLinks,
     healProjectFileEvent,
     healProject,
     healAllProjects

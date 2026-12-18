@@ -36,7 +36,7 @@ Você opera dentro do **AI Second Brain**, uma plataforma estruturada de desenvo
    - `docs/internals/`: Documentos de construção da ferramenta, relatórios de usabilidade (Dev Journey), planos de sprint, rascunhos e debates de engenharia entre Alfredo e a IA (esta pasta é ignorada pelo `scan-vault.js` e `doctor.js`).
    - `decisions/GLOBAL_DECISIONS.md`: Registro oficial consolidado das decisões arquiteturais globais (ADRs).
    - `projects/<nome>/`: Documentação estritamente isolada de cada projeto do desenvolvedor.
-9. **Integridade de Links e Nomenclatura**: Em `projects/<nome>/`, use sempre os nomes exatos em `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). NUNCA crie links Markdown `[texto](caminho)` para caminhos inexistentes (use crase `` `caminho` `` para exemplos). Após editar `.md`, valide com `npm run doctor` (ou `npm run doctor:fix`).
+9. **Integridade de Links e Nomenclatura**: Em `projects/<nome>/`, use sempre os nomes exatos em `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). **NUNCA** altere ou remova os links oficiais da seção `## Links & Governança` do `PROJECT.md`, nem invente links para caminhos inexistentes ou placeholders (`[URL_DO_REPO]`, `/docs/api-spec`, `https://github.com/org/...`). Após editar `.md`, valide com `npm run doctor`.
 
 ---
 

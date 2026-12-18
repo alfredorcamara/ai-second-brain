@@ -18,6 +18,7 @@
 7. **Integridade de Links e Nomenclatura Exata (Anti-Alucinação de Caminhos)**:
    - Em `projects/<nome>/`, os arquivos contratuais **sempre** usam `SCREAMING_SNAKE_CASE`: `PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — **NUNCA** escreva `camelCase` (`currentState.md`) ou `kebab-case` (`current-state.md`) em links de projeto.
    - **NUNCA** crie links Markdown `[texto](caminho)` apontando para arquivos ou diretórios que não existem no disco. Para exemplos ou caminhos futuros, use código inline (`` `/docs/api-spec` ``), nunca link clicável.
+   - **Seção `## Links & Governança` protegida no `PROJECT.md`:** NUNCA altere, remova ou substitua os links oficiais de governança (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`) por placeholders (`[URL_DO_REPO]`, `[Link Interno]`), caminhos inventados (`/docs/api-spec`, `/projects/...`) ou URLs fictícias (`https://github.com/org/...`).
    - Após criar ou editar arquivos `.md`, execute `npm run doctor` (e `npm run doctor:fix` para auto-corrigir divergências determinísticas de nome/capitalização) até zerar os erros.
 
 ## Tipos de Documentação

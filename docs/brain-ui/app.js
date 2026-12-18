@@ -14045,6 +14045,8 @@ let askBrainActiveQuery = '';
 let askBrainLastAnswerMarkdown = '';
 let askBrainLoadingInterval = null;
 let askBrainActiveCategory = 'all';
+let askBrainCachedSources = null;
+let askBrainCachedKey = '';
 const ASK_BRAIN_RECENTS_KEY = 'brain_ask_recent_queries';
 
 const ASK_BRAIN_LOADING_MESSAGES = [
@@ -14186,6 +14188,9 @@ function closeAskBrainModal() {
         clearInterval(askBrainLoadingInterval);
         askBrainLoadingInterval = null;
     }
+    if (window.AiAutoRetryManager) {
+        window.AiAutoRetryManager.cancel('ask-brain');
+    }
 }
 
 function handleAskBrainBackdrop(e) {
@@ -14226,7 +14231,103 @@ function copyAskBrainAnswer(btnElement) {
     });
 }
 
-async function submitAskBrainQuery() {
+function renderAskBrainSourcesSection(sources, query, meta = {}) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const metaTime = document.getElementById('askMetaTime');
+    const metaSnippets = document.getElementById('askMetaSnippets');
+    const metaScope = document.getElementById('askMetaScope');
+    const sourcesCount = document.getElementById('askSourcesCount');
+
+    const scope = meta.scope || '';
+    const categoryFilter = meta.categoryFilter || 'all';
+    let metaFilterLabel = 'Global';
+    if (scope && categoryFilter !== 'all') {
+        metaFilterLabel = `${scope} • ${categoryFilter.toUpperCase()}`;
+    } else if (scope) {
+        metaFilterLabel = `${isEn ? 'Project' : 'Projeto'}: ${scope}`;
+    } else if (categoryFilter !== 'all') {
+        metaFilterLabel = `${isEn ? 'Category' : 'Categoria'}: ${categoryFilter.toUpperCase()}`;
+    }
+
+    const safeSources = Array.isArray(sources) ? sources : [];
+    const totalCount = safeSources.length;
+    const synthCount = meta.synthesizedCount || Math.min(totalCount, 5);
+
+    if (metaTime && meta.elapsed != null) {
+        metaTime.textContent = meta.resumedFromStage1
+            ? `⚡ ${meta.elapsed}s (${isEn ? 'resumed Stage 2' : 'retomado Etapa 2'})`
+            : `⏱️ ${meta.elapsed}s`;
+    }
+    if (metaSnippets) {
+        if (totalCount > synthCount) {
+            metaSnippets.textContent = isEn
+                ? `📄 ${synthCount} cited (${totalCount} in vault)`
+                : `📄 ${synthCount} citadas (${totalCount} no cofre)`;
+        } else {
+            metaSnippets.textContent = isEn
+                ? `📄 ${totalCount} sources retrieved`
+                : `📄 ${totalCount} fontes consultadas`;
+        }
+    }
+    if (metaScope) metaScope.textContent = `🎯 ${metaFilterLabel}`;
+    if (sourcesCount) {
+        if (totalCount > synthCount) {
+            sourcesCount.textContent = isEn
+                ? `(${synthCount} cited in synthesis • ${totalCount - synthCount} additional)`
+                : `(${synthCount} citadas na síntese • ${totalCount - synthCount} adicionais)`;
+        } else {
+            sourcesCount.textContent = isEn
+                ? `(${totalCount} citations found)`
+                : `(${totalCount} citações encontradas)`;
+        }
+    }
+
+    const sourcesList = document.getElementById('askSourcesList');
+    if (sourcesList) {
+        sourcesList.innerHTML = '';
+        if (safeSources.length > 0) {
+            const initialVisible = 5;
+            const topSources = safeSources.slice(0, initialVisible);
+            const extraSources = safeSources.slice(initialVisible);
+
+            topSources.forEach((src, idx) => {
+                const card = renderAskSourceCardElement(src, query, idx);
+                sourcesList.appendChild(card);
+            });
+
+            if (extraSources.length > 0) {
+                const extraContainer = document.createElement('div');
+                extraContainer.id = 'askSourcesExtraContainer';
+                extraContainer.style.display = 'none';
+                extraContainer.style.flexDirection = 'column';
+                extraContainer.style.gap = '12px';
+                extraContainer.style.marginTop = '12px';
+
+                extraSources.forEach((src, idx) => {
+                    const card = renderAskSourceCardElement(src, query, initialVisible + idx);
+                    extraContainer.appendChild(card);
+                });
+                sourcesList.appendChild(extraContainer);
+
+                const toggleWrap = document.createElement('div');
+                toggleWrap.className = 'ask-sources-toggle-wrap';
+                toggleWrap.innerHTML = `
+                    <button type="button" id="btnToggleMoreSources" class="btn-toggle-more-sources" onclick="toggleMoreAskSources(${extraSources.length})">
+                        <span>📄 ${isEn ? `View ${extraSources.length} more sources found in vault` : `Ver mais ${extraSources.length} fontes encontradas no cofre`}</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                `;
+                sourcesList.appendChild(toggleWrap);
+            }
+        } else {
+            sourcesList.innerHTML = `<div style="color: var(--text-tertiary); font-size: 13px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px;">${isEn ? 'No relevant documents found for the selected filters.' : 'Nenhum documento relevante encontrado para os filtros selecionados.'}</div>`;
+        }
+    }
+}
+
+async function submitAskBrainQuery(options = {}) {
+    const isResume = !!(options && options.isResume);
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
     const input = document.getElementById('askBrainQueryInput');
     const query = (input?.value || '').trim();
     if (!query) {
@@ -14240,6 +14341,23 @@ async function submitAskBrainQuery() {
     const catSelect = document.getElementById('askBrainCategorySelect');
     const categoryFilter = catSelect ? catSelect.value : (askBrainActiveCategory || 'all');
     askBrainActiveCategory = categoryFilter;
+
+    const queryKey = `${query}::${scope}::${categoryFilter}`;
+    if (!isResume) {
+        if (window.AiAutoRetryManager) {
+            window.AiAutoRetryManager.cancel('ask-brain');
+            window.AiAutoRetryManager.resetContext('ask-brain');
+        }
+        if (queryKey !== askBrainCachedKey) {
+            askBrainCachedSources = null;
+            askBrainCachedKey = '';
+        }
+    }
+
+    const canResumeStage2 = isResume &&
+        askBrainCachedKey === queryKey &&
+        Array.isArray(askBrainCachedSources) &&
+        askBrainCachedSources.length > 0;
 
     const emptyState = document.getElementById('askBrainEmptyState');
     const loadingState = document.getElementById('askBrainLoadingState');
@@ -14259,12 +14377,20 @@ async function submitAskBrainQuery() {
         triggerSynapticPulse();
     }
 
-    // Rotação de mensagens do loading
+    // Rotação de mensagens do loading (com mensagem dedicada ao retomar da Etapa 2)
     let msgIdx = 0;
     const updateLoadingText = () => {
-        const item = ASK_BRAIN_LOADING_MESSAGES[msgIdx % ASK_BRAIN_LOADING_MESSAGES.length];
         const titleEl = document.getElementById('askLoadingTitle');
         const subEl = document.getElementById('askLoadingSubtitle');
+        if (canResumeStage2 && msgIdx === 0) {
+            if (titleEl) titleEl.textContent = isEn ? 'Resuming AI synthesis from Stage 2...' : 'Retomando síntese com IA da Etapa 2...';
+            if (subEl) subEl.textContent = isEn
+                ? `Reusing ${askBrainCachedSources.length} preserved vault source(s) without redoing search`
+                : `Reaproveitando ${askBrainCachedSources.length} fonte(s) já recuperada(s) do cofre sem refazer a busca`;
+            msgIdx++;
+            return;
+        }
+        const item = ASK_BRAIN_LOADING_MESSAGES[msgIdx % ASK_BRAIN_LOADING_MESSAGES.length];
         if (titleEl) titleEl.textContent = item.title;
         if (subEl) subEl.textContent = item.sub;
         msgIdx++;
@@ -14276,69 +14402,60 @@ async function submitAskBrainQuery() {
     const t0 = performance.now();
 
     try {
+        const payload = {
+            query,
+            scope,
+            categoryFilter,
+            topK: 5
+        };
+        if (canResumeStage2) {
+            payload.preRetrievedSources = askBrainCachedSources;
+        }
+
         const res = await fetch('/api/brain/ask', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                query,
-                scope,
-                categoryFilter,
-                topK: 5
-            })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Brain-Lang': isEn ? 'en' : 'pt'
+            },
+            body: JSON.stringify(payload)
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (askBrainLoadingInterval) clearInterval(askBrainLoadingInterval);
 
         if (!res.ok || !data.success) {
-            const errObj = new Error(data.error || 'Erro ao processar consulta com o Cérebro.');
-            errObj.statusCode = res.status;
-            errObj.isRateLimit = res.status === 429 || !!data.isRateLimit || !!data.quotaExceeded;
-            errObj.quotaExceeded = errObj.isRateLimit;
-            errObj.retryAfter = data.retryAfter;
-            errObj.providerName = data.providerName;
+            const errObj = buildAiErrorFromResponse(
+                res,
+                data,
+                'Erro ao processar consulta cognitiva com o Cérebro.',
+                'Error processing cognitive query with the Brain.'
+            );
+            if (Array.isArray(data.partialSources) && data.partialSources.length > 0) {
+                errObj.partialSources = data.partialSources;
+                errObj.totalFound = data.totalFound || data.partialSources.length;
+                errObj.synthesizedCount = data.synthesizedCount || Math.min(data.partialSources.length, 5);
+            } else if (canResumeStage2) {
+                errObj.partialSources = askBrainCachedSources;
+                errObj.totalFound = askBrainCachedSources.length;
+                errObj.synthesizedCount = Math.min(askBrainCachedSources.length, 5);
+            }
             markAiInferenceError(errObj, { context: 'ask-brain' });
             throw errObj;
         }
 
+        // Recuperação bem-sucedida: limpa alertas pendentes e zera contador anti-loop
+        if (typeof clearAiInferenceError === 'function') clearAiInferenceError();
+        if (window.AiAutoRetryManager) {
+            window.AiAutoRetryManager.recordProgress('ask-brain');
+            window.AiAutoRetryManager.resetContext('ask-brain');
+        }
+        askBrainCachedSources = null;
+        askBrainCachedKey = '';
+
         const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
         const rawAnswerText = data.answer || data.answerMarkdown || '';
         askBrainLastAnswerMarkdown = rawAnswerText;
-
-        // Renderiza Metadados
-        const metaTime = document.getElementById('askMetaTime');
-        const metaSnippets = document.getElementById('askMetaSnippets');
-        const metaScope = document.getElementById('askMetaScope');
-        const sourcesCount = document.getElementById('askSourcesCount');
-
-        let metaFilterLabel = 'Global';
-        if (scope && categoryFilter !== 'all') {
-            metaFilterLabel = `${scope} • ${categoryFilter.toUpperCase()}`;
-        } else if (scope) {
-            metaFilterLabel = `Projeto: ${scope}`;
-        } else if (categoryFilter !== 'all') {
-            metaFilterLabel = `Categoria: ${categoryFilter.toUpperCase()}`;
-        }
-
-        const totalCount = data.sources?.length || 0;
-        const synthCount = data.synthesizedCount || Math.min(totalCount, 5);
-
-        if (metaTime) metaTime.textContent = `⏱️ ${elapsed}s`;
-        if (metaSnippets) {
-            if (totalCount > synthCount) {
-                metaSnippets.textContent = `📄 ${synthCount} citadas (${totalCount} no cofre)`;
-            } else {
-                metaSnippets.textContent = `📄 ${totalCount} fontes consultadas`;
-            }
-        }
-        if (metaScope) metaScope.textContent = `🎯 ${metaFilterLabel}`;
-        if (sourcesCount) {
-            if (totalCount > synthCount) {
-                sourcesCount.textContent = `(${synthCount} citadas na síntese • ${totalCount - synthCount} adicionais)`;
-            } else {
-                sourcesCount.textContent = `(${totalCount} citações encontradas)`;
-            }
-        }
 
         // Renderiza Markdown da Resposta
         const answerContent = document.getElementById('askAnswerContent');
@@ -14377,50 +14494,14 @@ async function submitAskBrainQuery() {
             });
         }
 
-        // Renderiza Lista de Fontes com Citações Clicáveis e Design UAU
-        const sourcesList = document.getElementById('askSourcesList');
-        if (sourcesList) {
-            sourcesList.innerHTML = '';
-            if (Array.isArray(data.sources) && data.sources.length > 0) {
-                const initialVisible = 5;
-                const topSources = data.sources.slice(0, initialVisible);
-                const extraSources = data.sources.slice(initialVisible);
-
-                // Renderiza as primeiras 5 fontes
-                topSources.forEach((src, idx) => {
-                    const card = renderAskSourceCardElement(src, query, idx);
-                    sourcesList.appendChild(card);
-                });
-
-                // Se houver mais fontes, cria contêiner colapsável e botão expansor
-                if (extraSources.length > 0) {
-                    const extraContainer = document.createElement('div');
-                    extraContainer.id = 'askSourcesExtraContainer';
-                    extraContainer.style.display = 'none';
-                    extraContainer.style.flexDirection = 'column';
-                    extraContainer.style.gap = '12px';
-                    extraContainer.style.marginTop = '12px';
-
-                    extraSources.forEach((src, idx) => {
-                        const card = renderAskSourceCardElement(src, query, initialVisible + idx);
-                        extraContainer.appendChild(card);
-                    });
-                    sourcesList.appendChild(extraContainer);
-
-                    const toggleWrap = document.createElement('div');
-                    toggleWrap.className = 'ask-sources-toggle-wrap';
-                    toggleWrap.innerHTML = `
-                        <button type="button" id="btnToggleMoreSources" class="btn-toggle-more-sources" onclick="toggleMoreAskSources(${extraSources.length})">
-                            <span>📄 Ver mais ${extraSources.length} fontes encontradas no cofre</span>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-                        </button>
-                    `;
-                    sourcesList.appendChild(toggleWrap);
-                }
-            } else {
-                sourcesList.innerHTML = '<div style="color: var(--text-tertiary); font-size: 13px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px;">Nenhum documento relevante encontrado para os filtros selecionados.</div>';
-            }
-        }
+        // Renderiza Metadados e Lista de Fontes com Citações Clicáveis
+        renderAskBrainSourcesSection(data.sources, query, {
+            scope,
+            categoryFilter,
+            elapsed,
+            synthesizedCount: data.synthesizedCount,
+            resumedFromStage1: !!data.resumedFromStage1
+        });
 
         if (loadingState) loadingState.style.display = 'none';
         if (resultsState) resultsState.style.display = 'block';
@@ -14429,14 +14510,45 @@ async function submitAskBrainQuery() {
         if (loadingState) loadingState.style.display = 'none';
         if (resultsState) resultsState.style.display = 'block';
 
+        const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+        const preservedSources = Array.isArray(err.partialSources) && err.partialSources.length > 0
+            ? err.partialSources
+            : (canResumeStage2 ? askBrainCachedSources : []);
+
+        if (preservedSources.length > 0) {
+            askBrainCachedSources = preservedSources;
+            askBrainCachedKey = queryKey;
+        }
+
+        renderAskBrainSourcesSection(preservedSources, query, {
+            scope,
+            categoryFilter,
+            elapsed,
+            synthesizedCount: err.synthesizedCount || Math.min(preservedSources.length, 5)
+        });
+
         const answerContent = document.getElementById('askAnswerContent');
         if (answerContent) {
-            answerContent.innerHTML = `
-                <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 10px; padding: 14px; color: #f87171;">
-                    <strong>⚠️ Falha na consulta cognitiva:</strong><br>
-                    ${escapeHtml(err.message)}
+            const preservedNoticeHtml = preservedSources.length > 0 ? `
+                <div style="display:flex;align-items:center;gap:8px;padding:10px 14px;margin-bottom:12px;border-radius:10px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.32);color:#6ee7b7;font-size:12.5px;line-height:1.45;">
+                    <span>✅</span>
+                    <span>${isEn
+                        ? `<strong>Stage 1 preserved:</strong> ${preservedSources.length} vault source(s) already retrieved below. Retrying will resume directly from <strong>Stage 2 (AI Synthesis)</strong> without losing progress.`
+                        : `<strong>Etapa 1 preservada:</strong> ${preservedSources.length} fonte(s) do cofre já recuperada(s) abaixo. A retomada continuará direto da <strong>Etapa 2 (Síntese com IA)</strong> sem perder o progresso.`}</span>
                 </div>
-            `;
+            ` : '';
+
+            const friendlyCardHtml = typeof renderFriendlyAiErrorCard === 'function'
+                ? renderFriendlyAiErrorCard(err, {
+                    onRetryClick: 'submitAskBrainQuery({ isResume: true })',
+                    retryContextKey: 'ask-brain'
+                })
+                : `<div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 10px; padding: 14px; color: #f87171;">
+                    <strong>⚠️ ${isEn ? 'Cognitive query failed:' : 'Falha na consulta cognitiva:'}</strong><br>
+                    ${escapeHtml(err.message)}
+                   </div>`;
+
+            answerContent.innerHTML = preservedNoticeHtml + friendlyCardHtml;
         }
     } finally {
         if (submitBtn) submitBtn.disabled = false;

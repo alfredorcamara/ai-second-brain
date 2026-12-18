@@ -19,6 +19,7 @@ const { execSync } = require('child_process');
 const { RulesDecisionProvider, defaultDecisionProvider } = require('./decision-provider');
 const usageLedger = require('./usage-ledger');
 const { tr } = require('./i18n-cli');
+const { healProject } = require('./project-healer');
 
 function sanitizeProjectName(rawName) {
     if (!rawName || typeof rawName !== 'string') return '';
@@ -629,6 +630,13 @@ DIRETRIZES DE SÍNTESE:
 - Personas, Atores e Matriz de Permissões (RBAC).
 - Fora do Escopo Inicial e Próximas Fases.
 - Critérios de Sucesso e Aceite Mensuráveis (baseados nos CAs da especificação).
+- Seção final '## Links & Governança' contendo EXCLUSIVAMENTE links reais para os arquivos do projeto:
+  - Estado Atual: [CURRENT_STATE.md](CURRENT_STATE.md)
+  - Arquitetura: [ARCHITECTURE.md](ARCHITECTURE.md)
+  - Lições Aprendidas: [LESSONS_LEARNED.md](LESSONS_LEARNED.md)
+  - Decisões Técnicas: \`DECISIONS/\`
+  - Memória de Sessões: \`MEMORY/sessions/\`
+  NUNCA invente links fictícios (/docs/api-spec, /projects/...), placeholders ([URL_DO_REPO], [Link Interno]) ou URLs de exemplo (https://github.com/org/...).
 
 ATENÇÃO: Responda APENAS com o texto Markdown puro do arquivo PROJECT.md, iniciando com '# ${safeName}'. NÃO use JSON nem marcadores adicionais!`;
 
@@ -824,7 +832,7 @@ CONTEXTO DO PROJETO:
 
 DIRETRIZES DE SÍNTESE (SEM SPECS ANEXADAS):
 Como não há anexo de requisitos, gere contratos técnicos profissionais e bem estruturados baseando-se no nome, na descrição e nas respostas da sabatina:
-1. "projectMd": Visão Geral, Escopo do MVP ('Dentro do Escopo' e 'Fora do Escopo'), Personas/Atores primários, Critérios de Sucesso e Links de Governança.
+1. "projectMd": Visão Geral, Escopo do MVP ('Dentro do Escopo' e 'Fora do Escopo'), Personas/Atores primários, Critérios de Sucesso e seção final '## Links & Governança' contendo EXCLUSIVAMENTE os links reais do projeto ([CURRENT_STATE.md](CURRENT_STATE.md), [ARCHITECTURE.md](ARCHITECTURE.md), [LESSONS_LEARNED.md](LESSONS_LEARNED.md), \`DECISIONS/\`, \`MEMORY/sessions/\`). NUNCA invente caminhos fictícios (/docs/api-spec, /projects/...), placeholders ([URL_DO_REPO], [Link Interno]) ou URLs de exemplo (https://github.com/org/...).
 2. "architectureMd": Estilo Arquitetural, Camadas Lógicas, Decisão de Dados/Comunicação, Estratégia de API/Endpoints, e seção 'AI Decision Gate' (.agents/rules/01-ai-decision.md).
 3. "currentStateMd": Status inicial '🟢 Em Planejamento / Ativo', O que já foi definido, e Roadmap Inicial dividido em 3 Marcos práticos (Marco 1: Fundação & Modelagem, Marco 2: Funcionalidades Centrais do MVP, Marco 3: Testes, Integrações & Observabilidade), com checkboxes '- [ ]' prontas para o checklist do Cockpit.
 4. "adrMd": O arquivo ADR-0001 (sob DECISIONS/) registrando a decisão formal de adoção da stack e arquitetura inicial (Status: Aceita, Contexto, Decisão, Consequências Positivas/Negativas, Alternativas Consideradas).
@@ -1310,6 +1318,11 @@ Thumbs.db
     const targetTools = (projectInfo && projectInfo.tools) || (options && options.tools) || (projectInfo && projectInfo.activeEngine ? [projectInfo.activeEngine] : null);
     writeBridges({ projectDir: targetFolder, projectName: safeName, rootDir: rootDir, tools: targetTools });
     fs.writeFileSync(path.join(targetFolder, '.gitignore'), gitignoreContent, 'utf-8');
+
+    // Garante que o projeto já nasça 100% aderente ao contrato de governança (sem links fictícios ou nomes errados)
+    try {
+        healProject(targetFolder, rootDir);
+    } catch (_) {}
 
     // 8. git init opcional
     let gitInitialized = false;

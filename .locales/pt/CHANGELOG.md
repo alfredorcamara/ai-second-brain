@@ -7,6 +7,20 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.2] — 2026-12-18
+
+### 🧠 Pergunte ao Cérebro — Diagnóstico JEV, Relógio Orbital SVG & Retomada da Etapa 2 (ADR-G014)
+- **Preservação da Etapa 1 & Retomada Direta na Etapa 2 (`scripts/brain-search.js`, `server.js`, `docs/brain-ui/app.js`)**:
+  - Falhas de IA em `POST /api/brain/ask` agora passam pelo Motor JEV (`formatAiErrorResponse`), preservam 100% das fontes já encontradas no cofre (`partialSources`) e exibem o **Relógio Orbital SVG (`AiAutoRetryManager`)** com contagem regressiva, **`🔄 Tentar Agora`**, **`⏸ Pausar / ▶ Retomar`** e retomada direta da Etapa 2 sem refazer a busca.
+  - Erros de ação humana (sem créditos `402`, chave inválida `401`) exibem causa clara e botão para trocar modelo/provedor sem entrar em loop.
+  - Nova suíte automatizada `scripts/test-ask-brain-resilience.js`.
+
+### 🛡️ Auto-Cura da Seção `## Links & Governança` & Blindagem do Quickstart
+- **`scripts/project-healer.js`**: remove automaticamente placeholders e links inventados dentro de `## Links de Governança` (`/docs/api-spec`, `/projects/...`, `[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`), preserva URLs reais e garante automaticamente os links oficiais existentes no disco (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`).
+- **`scripts/quickstart-grill.js` & Regras**: prompts blindados para gerar apenas links reais + `healProject()` no commit de novos projetos + seção `## Links & Governança` marcada como protegida nas regras universais.
+
+---
+
 ## [1.7.1] — 2026-12-18
 
 ### 🛡️ Auto-Cura de Contratos de Projetos & Resiliência do Doctor (`scripts/project-healer.js`)

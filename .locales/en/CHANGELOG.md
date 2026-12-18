@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.2] — 2026-12-18
+
+### 🧠 Ask the Brain — JEV Diagnostics, Orbital SVG Clock & Stage-2 Auto-Resume (ADR-G014)
+- **Stage-1 Preservation & Direct Stage-2 Resume (`scripts/brain-search.js`, `server.js`, `docs/brain-ui/app.js`)**:
+  - AI failures in `POST /api/brain/ask` now run through the JEV Engine (`formatAiErrorResponse`), preserve 100% of already retrieved vault sources (`partialSources`), and render the **Orbital SVG Countdown (`AiAutoRetryManager`)** with **`🔄 Try Now`**, **`⏸ Pause / ▶ Resume`**, and direct Stage-2 resume without re-scanning the vault.
+  - Human-action errors (insufficient credits `402`, invalid API key `401`) explain the exact cause with a quick switch-provider action and never loop.
+  - Added automated suite `scripts/test-ask-brain-resilience.js`.
+
+### 🛡️ Automatic `## Links & Governança` Healing & Quickstart Hardening
+- **`scripts/project-healer.js`**: automatically removes broken/fabricated placeholder links inside `PROJECT.md`'s governance links section (`/docs/api-spec`, `/projects/...`, `[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`), preserves real external URLs, and ensures all existing canonical governance links (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`) are present.
+- **`scripts/quickstart-grill.js` & Rules**: hardened Quickstart synthesis prompts to emit only real project links + automatic `healProject()` on project commit + protected `## Links & Governança` rule across AI agent guidelines.
+
+---
+
 ## [1.7.1] — 2026-12-18
 
 ### 🛡️ Project Contract Self-Healer & Doctor Resilience (`scripts/project-healer.js`)

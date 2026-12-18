@@ -7,6 +7,27 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.2] — 2026-12-18
+
+### 🧠 Pergunte ao Cérebro — Diagnóstico JEV, Relógio Orbital SVG & Retomada da Etapa 2 (ADR-G014)
+- **Preservação de Progresso na Etapa 1 (`scripts/brain-search.js`, `server.js`)**:
+  - Se a IA falhar na **Etapa 2 (Síntese)**, o endpoint `POST /api/brain/ask` passa o erro pelo Motor JEV (`formatAiErrorResponse`) e preserva 100% das `partialSources` recuperadas na **Etapa 1** (busca determinística no cofre).
+  - Na retomada automática ou manual (`preRetrievedSources`), o motor **pula a Etapa 1** e retoma direto da síntese com IA (`resumedFromStage1: true`).
+- **Transparência & Auto-Retomada na UI (`docs/brain-ui/app.js`)**:
+  - Exibe imediatamente as fontes preservadas da Etapa 1 com banner `✅ Etapa 1 preservada` + diagnóstico amigável JEV em PT/EN (sem créditos `402`, TPM/OTPM `429`, chave inválida `401`, instabilidade `5xx`, timeout) e **Relógio Orbital SVG (`AiAutoRetryManager`)** com **`🔄 Tentar Agora (Xs)`**, **`⏸ Pausar / ▶ Retomar`**, pausa ao abrir Configurações de IA, cancelamento limpo ao fechar o modal e limpeza automática do alerta do topo ao recuperar.
+- **Testes (`scripts/test-ask-brain-resilience.js`)**:
+  - Nova suíte automatizada validando preservação de `partialSources`, `autoRetry` JEV em `429`, bloqueio de loop em `402` sem créditos e retomada da Etapa 2.
+
+### 🛡️ Auto-Cura Completa da Seção `## Links & Governança` & Blindagem do Quickstart
+- **Limpeza Automática de Links Fictícios e Padronização (`scripts/project-healer.js`)**:
+  - Remove automaticamente links quebrados e placeholders inventados por IA dentro de `## Links de Governança` / `## Links & Governança` do `PROJECT.md` (ex.: `/docs/api-spec`, `/projects/solaris4`, `[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`), preservando URLs reais do projeto.
+  - Injeta automaticamente os links oficiais dos contratos existentes no disco (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`) sem duplicação.
+- **Causa Raiz Corrigida no Quickstart Guiado (`scripts/quickstart-grill.js`) & Regras de IA**:
+  - Prompts de síntese do Quickstart instruídos a gerar apenas links reais em `## Links & Governança` + execução automática de `healProject()` ao gravar novos projetos.
+  - Seção `## Links & Governança` explicitamente marcada como protegida em `.agents/rules/04-documentation.md`, `AGENTS.md` e `GEMINI.md` + cobertura ampliada em `scripts/test-project-healer.js` (8 cenários).
+
+---
+
 ## [1.7.1] — 2026-12-18
 
 ### 🛡️ Auto-Cura de Contratos de Projetos & Resiliência do Doctor (`scripts/project-healer.js`)
