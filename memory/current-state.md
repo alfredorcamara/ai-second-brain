@@ -2,7 +2,7 @@
 
 > Última atualização: 2026-12-18
 
-## Status do Framework: 🟢 Operacional (v1.7.0)
+## Status do Framework: 🟢 Operacional (v1.7.1)
 - **Cockpit Visual**: Dashboard executivo com **Cards Clean + Lista Compacta (`⊞ Cards ⇄ ☰ Lista`)**, visualizador Markdown, Grafo Neural 3D (Three.js), **Painel de Economia & Consumo de IA** (FinOps local BYOK com selos `🟢 Medido + 🟡 Est.`, agrupamento diário e filtro `Hoje` no **fuso horário IANA automático do usuário**, **Saúde da Cota ao vivo com contagem regressiva e retorno automático a 100%**, gráfico adaptativo SVG com selo `🕒 Horário local`, modais educativos `?` e `⚙️ Preços, Orçamento & Cache` responsivos com **cotação USD→BRL ao vivo blindada via `/api/usage/fx-rate`**, links clicáveis para `.brain-telemetry/cache/` e `config/ai-pricing.json`, feed filtrável com `Mostrar mais`, CSV com `local_date`/`timezone` e cache persistente), **Documentação da Solução conectada aos 16 artigos bilíngues do Blog** + título clicável `AI Second Brain ↗` para o portal oficial, **Topbar compacta e responsiva** para notebooks, gestão completa de pontes de IA e blindagem de modais interativos.
 - **Integração Universal de IDEs (MCP Local + Proxy ACP)**:
   - **Servidor MCP Local (`scripts/brain-mcp.js`, zero dependências, JSON-RPC 2.0 sobre `stdio`)**: funciona mesmo com o Cockpit fechado, expondo 5 tools (`get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate`, `log_dev_session`) para **GitHub Copilot (VS Code & Visual Studio Pro)**, **Claude Code**, **Antigravity** (`~/.gemini/config/mcp_config.json`), **Cursor AI**, **Windsurf**, **Cline / Roo** e **Padrão Universal** — com mesclagem segura, remoção cirúrgica (`showBrainConfirm`), validação real de conteúdo no disco e atualização ao vivo via SSE.

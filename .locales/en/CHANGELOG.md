@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.1] — 2026-12-18
+
+### 🛡️ Project Contract Self-Healer & Doctor Resilience (`scripts/project-healer.js`)
+- **Project Contract Self-Healer (`scripts/project-healer.js`)**:
+  - Automatically normalizes misnamed contract files created or renamed by AI agents in `projects/<name>/` (e.g. `currentState.md` → `CURRENT_STATE.md`, `architecture.md` → `ARCHITECTURE.md`) via safe 2-step rename (compatible with case-insensitive Windows NTFS and macOS) with conflict guards against overwriting existing files.
+  - Automatically fixes broken or miscased/backslash Markdown links (`./currentState.md`, `./architecture.md#sec`, `.\lessonsLearned.md` → `./CURRENT_STATE.md`, `./ARCHITECTURE.md#sec`, `./LESSONS_LEARNED.md`), checking exact on-disk casing (`existsWithExactCase`) while preserving fenced code blocks (```` ``` ````) and inline code spans (`` `...` ``).
+  - Never deletes or overwrites links to nonexistent paths — displays safe partial suggestions and a structured **`🤖 INSTRUCTION FOR AI AGENTS`** remediation block in `doctor` output.
+- **Automatic Daily Execution (`server.js`, `scripts/doctor.js`, `package.json`)**:
+  - Runs automatically on Cockpit startup (`npm start`), in real time via the File Watcher (`healProjectFileEvent`, O(1) with anti-loop reentrancy guard), and by default in `npm run doctor` (with `npm run doctor:fix` and read-only `--check-only` / `--no-fix` modes).
+  - Removed the `topVersionTag` false positive in `scripts/doctor.js` and `scripts/sync-version.js` and added `target/` to `ignoredFolders`.
+- **Universal Prevention & Tests**:
+  - Propagated strict `SCREAMING_SNAKE_CASE` naming and zero-broken-links rules across `.agents/rules/04-documentation.md` and all IDE rule files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules`) + added automated `scripts/test-project-healer.js` suite (7 resilience scenarios).
+
+---
+
 ## [1.6.1] — 2026-12-13
 
 ### ⏱️ Smart Auto-Retry with Orbital SVG Clock & Progress-Based Budget (ADR-G014)

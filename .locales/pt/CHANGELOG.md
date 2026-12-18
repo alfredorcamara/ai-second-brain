@@ -7,6 +7,21 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.1] — 2026-12-18
+
+### 🛡️ Auto-Cura de Contratos de Projetos & Resiliência do Doctor (`scripts/project-healer.js`)
+- **Project Contract Self-Healer (`scripts/project-healer.js`)**:
+  - Normaliza automaticamente nomes de arquivos contratuais criados/renomeados erroneamente por agentes de IA em `projects/<nome>/` (ex.: `currentState.md` → `CURRENT_STATE.md`, `architecture.md` → `ARCHITECTURE.md`) via rename seguro em 2 passos (compatível com NTFS/macOS case-insensitive) e com guarda contra sobrescrita em caso de conflito.
+  - Corrige automaticamente links quebrados ou com capitalização/barra divergente (`./currentState.md`, `./architecture.md#sec`, `.\lessonsLearned.md` → `./CURRENT_STATE.md`, `./ARCHITECTURE.md#sec`, `./LESSONS_LEARNED.md`), verificando capitalização exata no disco (`existsWithExactCase`) e preservando blocos fenced (```` ``` ````) e código inline (`` `...` ``).
+  - Nunca apaga nem sobrescreve links para caminhos inexistentes — exibe sugestões parciais seguras e o bloco estruturado **`🤖 INSTRUÇÃO PARA AGENTES DE IA`** no output do `doctor`.
+- **Execução Automática no Uso Diário (`server.js`, `scripts/doctor.js`, `package.json`)**:
+  - Roda automaticamente no boot do Cockpit (`npm start`), em tempo real no File Watcher (`healProjectFileEvent`, O(1) com trava anti-loop) e por padrão no `npm run doctor` (com `npm run doctor:fix` e modos `--check-only` / `--no-fix`).
+  - Removido falso positivo de `topVersionTag` em `scripts/doctor.js` e `scripts/sync-version.js` e adicionada `target/` em `ignoredFolders`.
+- **Prevenção Universal & Testes**:
+  - Regra de integridade de links e nomenclatura exata em `SCREAMING_SNAKE_CASE` propagada para `.agents/rules/04-documentation.md` e todas as regras de IDEs (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules`) + nova suíte automatizada `scripts/test-project-healer.js` (7 cenários).
+
+---
+
 ## [1.6.1] — 2026-12-13
 
 ### ⏱️ Auto-Retomada Inteligente com Relógio Orbital SVG & Budget por Progresso (ADR-G014)
