@@ -19,6 +19,7 @@
 - **Código determinístico primeiro (AI Decision Gate):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver.
 - **Segurança:** NUNCA grave segredos, chaves de API, tokens ou senhas em código, logs ou documentação.
 - **Catálogos dinâmicos:** NUNCA crie listas fixas (hardcoded) de modelos de IA no código ou HTML; catálogos de modelos devem ser 100% dinâmicos via API em tempo real.
+- **Integridade de links e nomenclatura:** Em `projects/<nome>/`, use sempre `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). NUNCA crie links Markdown `[texto](caminho)` para caminhos inexistentes no disco (use crase `` `caminho` `` para exemplos) e valide alterações em `.md` com `npm run doctor` (ou `npm run doctor:fix`).
 
 ## 3. Ciclo de Atualização da Memória (ao concluir uma tarefa)
 1. Proponha a atualização de `projects/<nome>/CURRENT_STATE.md` (itens concluídos, próximos passos e bloqueios).

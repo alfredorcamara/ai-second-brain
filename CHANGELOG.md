@@ -33,6 +33,18 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 - **UI & Testes (`docs/brain-ui/app.js`, `style.css`, `scripts/test-brain-acp.js`)**:
   - Alternador **`MCP · Contexto & Economia` | `ACP · Consumo Real de Código`** no modal *Conectar sua IDE*, chips de agentes ACP no painel de Economia e suíte automatizada `scripts/test-brain-acp.js` validando passthrough, deltas, compactação, privacidade e exportação CSV.
 
+### 🛡️ Auto-Cura de Contratos de Projetos & Resiliência do Doctor (`scripts/project-healer.js`)
+- **Project Contract Self-Healer (`scripts/project-healer.js`)**:
+  - Normaliza automaticamente nomes de arquivos contratuais criados/renomeados erroneamente por agentes de IA em `projects/<nome>/` (ex.: `currentState.md` → `CURRENT_STATE.md`, `architecture.md` → `ARCHITECTURE.md`) via rename seguro em 2 passos (compatível com NTFS/macOS case-insensitive) e com guarda contra sobrescrita quando há conflito.
+  - Corrige automaticamente links quebrados ou com capitalização/barra divergente (`./currentState.md`, `./architecture.md#sec`, `.\lessonsLearned.md` → `./CURRENT_STATE.md`, `./ARCHITECTURE.md#sec`, `./LESSONS_LEARNED.md`), verificando capitalização exata no disco (`existsWithExactCase`) e preservando blocos fenced (```` ``` ````) e código inline (`` `...` ``).
+  - Nunca apaga nem sobrescreve links para caminhos inexistentes — exibe sugestões parciais seguras (ex.: `/projects/solaris4` → `/projects/IntegracaoSolaris4`) e um bloco estruturado **`🤖 INSTRUÇÃO PARA AGENTES DE IA`** no output do `doctor`.
+- **Execução Automática no Uso Diário (`server.js`, `scripts/doctor.js`, `package.json`)**:
+  - Roda automaticamente no boot do Cockpit (`npm start`), em tempo real no File Watcher (`healProjectFileEvent`, O(1) com trava anti-loop `isHealingWatcher`) e por padrão no `npm run doctor` (com `npm run doctor:fix` e modos somente-leitura `--check-only` / `--no-fix`).
+  - Removido falso positivo de `topVersionTag` em `scripts/doctor.js` e `scripts/sync-version.js` (após refactor da topbar compacta) e adicionada a pasta `target/` em `ignoredFolders` (projetos Java/Maven/MuleSoft).
+- **Prevenção Universal & Testes (`scripts/test-project-healer.js`, `.agents/rules/04-documentation.md`, regras de IDEs)**:
+  - Regra explícita de integridade de links e nomenclatura exata em `SCREAMING_SNAKE_CASE` propagada para `.agents/rules/04-documentation.md`, `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules` e `.clinerules`.
+  - Nova suíte automatizada `scripts/test-project-healer.js` (7 cenários de resiliência) integrada ao `npm test`.
+
 ---
 
 ## [1.6.2] — 2026-12-16

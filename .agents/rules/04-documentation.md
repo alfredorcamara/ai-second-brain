@@ -15,6 +15,10 @@
    - `decisions/GLOBAL_DECISIONS.md`: Registro oficial consolidado das decisões arquiteturais globais (ADRs).
    - `memory/`: Memória operacional perene da plataforma (somente `current-state.md`, `lessons-learned.md` e `README.md`; históricos extensos ficam em `memory/sessions/` e `memory/archive/`).
    - `projects/<nome>/`: Documentação e decisões estritamente isoladas dos projetos dos usuários.
+7. **Integridade de Links e Nomenclatura Exata (Anti-Alucinação de Caminhos)**:
+   - Em `projects/<nome>/`, os arquivos contratuais **sempre** usam `SCREAMING_SNAKE_CASE`: `PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — **NUNCA** escreva `camelCase` (`currentState.md`) ou `kebab-case` (`current-state.md`) em links de projeto.
+   - **NUNCA** crie links Markdown `[texto](caminho)` apontando para arquivos ou diretórios que não existem no disco. Para exemplos ou caminhos futuros, use código inline (`` `/docs/api-spec` ``), nunca link clicável.
+   - Após criar ou editar arquivos `.md`, execute `npm run doctor` (e `npm run doctor:fix` para auto-corrigir divergências determinísticas de nome/capitalização) até zerar os erros.
 
 ## Tipos de Documentação
 

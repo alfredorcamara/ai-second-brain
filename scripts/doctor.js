@@ -13,11 +13,20 @@
 const fs = require('fs');
 const path = require('path');
 const { tr } = require('./i18n-cli');
+const {
+    existsWithExactCase,
+    findSuggestedTarget,
+    replaceLinkInMarkdownOutsideCode,
+    healAllProjects
+} = require('./project-healer');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
+const AUTO_FIX = !process.argv.includes('--no-fix') && !process.argv.includes('--check-only');
 
 const errors = [];
 const warnings = [];
+const fixedLinks = [];
+const renamedFiles = [];
 let checkedLinksCount = 0;
 let checkedProjectsCount = 0;
 let checkedFilesCount = 0;
@@ -44,7 +53,7 @@ function getAllMarkdownFiles(dir, visited = new Set()) {
         return results;
     }
 
-    const ignoredFolders = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'vendor', '.vs', '.vscode', 'backups', '.archive', 'internals', '.internals']);
+    const ignoredFolders = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'target', 'vendor', '.vs', '.vscode', 'backups', '.archive', 'internals', '.internals']);
 
     for (const entry of entries) {
         const name = entry.name;
@@ -90,6 +99,8 @@ function checkMarkdownLinks(filePath) {
 
     const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
     let match;
+    let updatedContent = rawContent;
+    let fileModified = false;
 
     while ((match = linkRegex.exec(sanitizedContent)) !== null) {
         const linkRaw = match[2].trim();
@@ -122,20 +133,21 @@ function checkMarkdownLinks(filePath) {
         const targetPathOnly = targetPath.split('#')[0].split('?')[0].trim();
         if (!targetPathOnly) continue;
 
+        const normalizedTargetPath = normalizePath(targetPathOnly);
         let resolvedTarget;
-        if (targetPathOnly.startsWith('/')) {
-            resolvedTarget = path.join(ROOT_DIR, targetPathOnly);
+        if (normalizedTargetPath.startsWith('/')) {
+            resolvedTarget = path.join(ROOT_DIR, normalizedTargetPath);
         } else {
-            resolvedTarget = path.resolve(fileDir, targetPathOnly);
+            resolvedTarget = path.resolve(fileDir, normalizedTargetPath);
         }
 
-        if (!fs.existsSync(resolvedTarget)) {
-            const targetAsDir = resolvedTarget.replace(/\/$/, '');
-            if (fs.existsSync(targetAsDir) && fs.statSync(targetAsDir).isDirectory()) {
-                continue;
-            }
+        const targetAsDir = resolvedTarget.replace(/[\\/]+$/, '');
+        const existsExact =
+            existsWithExactCase(resolvedTarget) ||
+            (existsWithExactCase(targetAsDir) && fs.statSync(targetAsDir).isDirectory());
 
-            if (!resolvedTarget.endsWith('.md') && fs.existsSync(resolvedTarget + '.md')) {
+        if (!existsExact || targetPathOnly.includes('\\')) {
+            if (!fs.existsSync(resolvedTarget) && !resolvedTarget.endsWith('.md') && fs.existsSync(resolvedTarget + '.md')) {
                 warnings.push({
                     file: relSource,
                     type: 'MISSING_EXTENSION',
@@ -148,17 +160,41 @@ function checkMarkdownLinks(filePath) {
                 continue;
             }
 
+            const suggestion = findSuggestedTarget(resolvedTarget, targetPathOnly, ROOT_DIR);
+            const suffix = linkRaw.slice(targetPathOnly.length);
+
+            if (AUTO_FIX && suggestion && suggestion.autoFixable) {
+                const replacementRaw = suggestion.suggestedTarget + suffix;
+                const result = replaceLinkInMarkdownOutsideCode(updatedContent, linkRaw, replacementRaw);
+                if (result.changed) {
+                    updatedContent = result.content;
+                    fileModified = true;
+                    fixedLinks.push({
+                        file: relSource,
+                        from: linkRaw,
+                        to: replacementRaw
+                    });
+                    continue;
+                }
+            }
+
             errors.push({
                 file: relSource,
                 type: 'BROKEN_LINK',
                 target: linkRaw,
                 resolved: normalizePath(path.relative(ROOT_DIR, resolvedTarget)),
+                suggestion: suggestion ? suggestion.suggestedTarget + suffix : null,
+                autoFixable: Boolean(suggestion && suggestion.autoFixable),
                 message: tr(
                     `Arquivo ou diretório de destino não existe`,
                     `Target file or directory does not exist`
                 )
             });
         }
+    }
+
+    if (fileModified) {
+        fs.writeFileSync(filePath, updatedContent, 'utf-8');
     }
 }
 
@@ -450,6 +486,12 @@ function runDoctor() {
     ));
     console.log('════════════════════════════════════════════════════════════\n');
 
+    if (AUTO_FIX) {
+        const healSummary = healAllProjects(ROOT_DIR);
+        renamedFiles.push(...healSummary.renamed);
+        fixedLinks.push(...healSummary.fixedLinks);
+    }
+
     const files = getAllMarkdownFiles(ROOT_DIR);
     console.log(tr(
         `🔍 Analisando ${files.length} arquivos Markdown do workspace...`,
@@ -497,7 +539,24 @@ function runDoctor() {
 
     checkGitUpdateStatus();
 
+    if (renamedFiles.length > 0 || fixedLinks.length > 0) {
+        const totalHealed = renamedFiles.length + fixedLinks.length;
+        console.log(tr(
+            `🛠️  ${totalHealed} ITEM(NS) CORRIGIDO(S) AUTOMATICAMENTE (AUTO-CURA):`,
+            `🛠️  ${totalHealed} ITEM(S) AUTOMATICALLY HEALED:`
+        ));
+        let idx = 1;
+        renamedFiles.forEach((r) => {
+            console.log(`   ${idx++}. [FILE_RENAMED] ${r.file}: ${r.from} -> ${r.to}`);
+        });
+        fixedLinks.forEach((f) => {
+            console.log(`   ${idx++}. [LINK_FIXED] ${f.file}: ${f.from} -> ${f.to}`);
+        });
+        console.log('');
+    }
+
     if (errors.length > 0) {
+        const autoFixableCount = errors.filter(e => e.autoFixable).length;
         console.log(tr(
             `❌  ${errors.length} ERRO(S) DE INTEGRIDADE DETECTADOS:`,
             `❌  ${errors.length} INTEGRITY ERROR(S) DETECTED:`
@@ -506,13 +565,44 @@ function runDoctor() {
             console.log(`   ${idx + 1}. [${err.type}] ${tr('em', 'in')} ${err.file}`);
             console.log(`      ${tr('Destino', 'Target')}: ${err.target}`);
             if (err.resolved) console.log(`      ${tr('Caminho esperado', 'Expected path')}: ${err.resolved}`);
+            if (err.suggestion) {
+                console.log(`      ${tr('Sugestão', 'Suggestion')}: ${err.suggestion}${err.autoFixable ? tr(' (corrigível com --fix)', ' (fixable with --fix)') : ''}`);
+            }
             console.log(`      ${tr('Detalhe', 'Detail')}: ${err.message}\n`);
         });
 
-        console.log(tr(
-            '💡 Sugestão: Ajuste os caminhos ou crie os arquivos pendentes.',
-            '💡 Suggestion: Fix the paths or create the missing files.'
-        ));
+        if (autoFixableCount > 0 && !AUTO_FIX) {
+            console.log(tr(
+                `💡 Auto-correção disponível: Execute 'npm run doctor:fix' (ou 'npm run doctor -- --fix') para corrigir automaticamente ${autoFixableCount} link(s) com nome/capitalização incorreta.`,
+                `💡 Auto-fix available: Run 'npm run doctor:fix' (or 'npm run doctor -- --fix') to automatically fix ${autoFixableCount} link(s) with incorrect filename/casing.`
+            ));
+        } else {
+            console.log(tr(
+                '💡 Sugestão: Ajuste os caminhos ou crie os arquivos pendentes.',
+                '💡 Suggestion: Fix the paths or create the missing files.'
+            ));
+        }
+
+        const hasBrokenLinks = errors.some(e => e.type === 'BROKEN_LINK' || e.type === 'PROJECT_BROKEN_LINK');
+        if (hasBrokenLinks) {
+            console.log('');
+            console.log(tr(
+                '🤖 INSTRUÇÃO PARA AGENTES DE IA (Antigravity / Cursor / Copilot / Claude):',
+                '🤖 INSTRUCTION FOR AI AGENTS (Antigravity / Cursor / Copilot / Claude):'
+            ));
+            console.log(tr(
+                '   • Em projects/<nome>/, use sempre nomes exatos em SCREAMING_SNAKE_CASE (PROJECT.md, CURRENT_STATE.md, ARCHITECTURE.md, LESSONS_LEARNED.md) — nunca camelCase (ex: currentState.md).',
+                '   • In projects/<name>/, always use exact SCREAMING_SNAKE_CASE filenames (PROJECT.md, CURRENT_STATE.md, ARCHITECTURE.md, LESSONS_LEARNED.md) — never camelCase (e.g. currentState.md).'
+            ));
+            console.log(tr(
+                '   • NUNCA crie links Markdown [texto](caminho) para arquivos/pastas que não existem no disco; para caminhos ilustrativos ou futuros, use código inline (`caminho`).',
+                '   • NEVER create Markdown links [text](path) pointing to files/folders that do not exist on disk; for illustrative or future paths, use inline code (`path`).'
+            ));
+            console.log(tr(
+                '   • Ação corretiva: rode `npm run doctor:fix` para erros de nomenclatura, corrija/remova os links inexistentes restantes e reexecute `npm run doctor` até zerar os erros.',
+                '   • Remediation: run `npm run doctor:fix` for naming typos, fix/remove remaining nonexistent links, and re-run `npm run doctor` until zero errors remain.'
+            ));
+        }
         return false;
     } else {
         console.log(tr(
@@ -557,7 +647,7 @@ function checkGitUpdateStatus() {
         const cockpitHtmlPath = path.join(ROOT_DIR, 'docs', 'brain-ui', 'index.html');
         if (fs.existsSync(cockpitHtmlPath)) {
             const html = fs.readFileSync(cockpitHtmlPath, 'utf-8');
-            const requiredIds = ['bootVersionText', 'sidebarVersionText', 'topVersionTag', 'changelogModalVersionTag'];
+            const requiredIds = ['bootVersionText', 'sidebarVersionText', 'changelogModalVersionTag'];
             const missing = requiredIds.filter(id => !html.includes(`id="${id}"`));
             if (missing.length > 0) {
                 console.log(tr(

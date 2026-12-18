@@ -59,6 +59,13 @@
   3. Ao remover MCP, remover apenas a entrada `"ai-second-brain"` preservando outros servidores MCP do usuário.
   4. Para captura de **tokens reais e custo real** de todo prompt de codificação em agentes abertos (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains), usar o **Proxy ACP transparente** (`scripts/brain-acp-proxy.js`) ouvindo `session/update` (`usage_update`) com cálculo de delta incremental por sessão e zero prompts armazenados.
 
+### Lição: Auto-Cura Determinística de Contratos, Case-Insensitivity no Windows (NTFS) e Sincronia do Doctor
+- **Contexto**: Agentes de IA externos operando nas máquinas dos desenvolvedores podem renomear/criar arquivos contratuais com nomenclatura errada (ex.: `currentState.md` em vez de `CURRENT_STATE.md`), escrever links com capitalização errada (`./architecture.md`) ou inventar links para caminhos inexistentes (`/docs/api-spec`). Além disso, no Windows (NTFS case-insensitive), `fs.existsSync('architecture.md')` retorna `true` mesmo quando o arquivo no disco é `ARCHITECTURE.md`, mascarando links que quebram em Linux/CI; e refactors de HTML que removem IDs (como `topVersionTag`) geram falsos positivos permanentes no `doctor.js` se `requiredIds` não for atualizado em conjunto.
+- **Padrão Correto**:
+  1. **Verificação Case-Sensitive Real (`existsWithExactCase`)**: Nunca confiar apenas em `fs.existsSync` para validar links portáveis — sempre confirmar o nome exato em `fs.readdirSync(parentDir)`.
+  2. **Auto-Cura Segura em Tempo Real (`scripts/project-healer.js`)**: Normalizar apenas casos 100% determinísticos (rename em 2 passos no Windows com guarda anti-conflito + reescrita de links preservando blocos fenced ```` ``` ```` e código inline `` `...` ``), com trava de reentrância (`isHealingWatcher`) e ignorando arquivos `.__heal_` no `server.js`. Nunca apagar links para caminhos inexistentes — reportá-los com sugestões e instruções estruturadas para o agente de IA.
+  3. **Sincronia de Refactors com o Doctor**: Sempre que remover um elemento/ID monitorado em `docs/brain-ui/index.html`, atualizar no mesmo commit `scripts/doctor.js` e `scripts/sync-version.js`.
+
 ---
 
 ## 🗄️ Arquivo de Lições Específicas

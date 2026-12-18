@@ -10,3 +10,4 @@
 5. NUNCA utilize catálogos ou listas fixas/hardcoded de modelos de IA no código ou HTML (obrigatório ser 100% dinâmico via API em tempo real).
 6. Priorize sempre código determinístico antes de recorrer a chamadas de LLM.
 7. Mantenha `CURRENT_STATE.md` atualizado ao concluir tarefas.
+8. Em `projects/<nome>/`, use sempre nomes exatos em `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`), NUNCA crie links Markdown `[texto](caminho)` para caminhos inexistentes (use crase `` `caminho` `` para exemplos) e valide `.md` com `npm run doctor` (ou `npm run doctor:fix`).

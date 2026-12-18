@@ -97,6 +97,7 @@ NOVA TAREFA
     - `docs/internals/`: Documentos de construção da ferramenta, relatórios de usabilidade (Dev Journey), planos de sprint, rascunhos e debates de engenharia entre Alfredo e a IA (esta pasta é ignorada pelo `scan-vault.js` e `doctor.js`).
     - `decisions/GLOBAL_DECISIONS.md`: Registro oficial consolidado das decisões arquiteturais globais (ADRs).
     - `projects/<nome>/`: Documentação estritamente isolada de cada projeto do desenvolvedor.
+12. **SEMPRE preserve a integridade de links e nomenclatura exata**: Em `projects/<nome>/`, use sempre `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). NUNCA crie links Markdown `[texto](caminho)` para arquivos/pastas que não existem no disco (use crase `` `caminho` `` para exemplos). Ao criar ou editar `.md`, valide com `npm run doctor` (e `npm run doctor:fix` se houver erro determinístico de nome).
 
 ---
 

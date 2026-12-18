@@ -24,6 +24,7 @@ const usageLedger = require('./scripts/usage-ledger');
 const aiPricing = require('./scripts/ai-pricing');
 const bridgeTemplates = require('./scripts/bridge-templates');
 const brainMcp = require('./scripts/brain-mcp');
+const { healProjectFileEvent, healAllProjects } = require('./scripts/project-healer');
 
 
 // ─── Hardened USD -> BRL Exchange Rate Fetcher (Zero SSRF, Zero Redirects, Strict Allowlist) ───
@@ -218,6 +219,7 @@ let debounceTimer = null;
 let telemetryWatchTimer = null;
 let watcherActive = false;
 let suppressWatcherUntil = 0;
+let isHealingWatcher = false;
 
 function setupWatcher() {
     if (watcherActive) return;
@@ -235,8 +237,8 @@ function setupWatcher() {
                 return;
             }
 
-            if (Date.now() < suppressWatcherUntil) return;
-            if (norm.includes('node_modules') || norm.includes('.git') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
+            if (isHealingWatcher || Date.now() < suppressWatcherUntil) return;
+            if (norm.includes('node_modules') || norm.includes('.git') || norm.includes('/target/') || norm.includes('.__heal_') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
 
             if (norm.endsWith('brain.config.json')) {
                 clearTimeout(debounceTimer);
@@ -254,6 +256,29 @@ function setupWatcher() {
             if (norm.endsWith('.md') || norm.includes('project-statuses.json') || norm.startsWith('projects/') || norm.startsWith('knowledge/') || norm.startsWith('decisions/') || norm.startsWith('memory/')) {
                 clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => {
+                    // Auto-cura em tempo real (leve e reentrante-safe) para contratos em projects/<nome>/
+                    if (!isHealingWatcher && norm.startsWith('projects/') && norm.endsWith('.md')) {
+                        const projName = norm.split('/')[1];
+                        if (projName && !projName.startsWith('.')) {
+                            const projDir = path.join(ROOT_DIR, 'projects', projName);
+                            const changedFilePath = path.join(ROOT_DIR, norm);
+                            isHealingWatcher = true;
+                            try {
+                                const healed = healProjectFileEvent(projDir, changedFilePath, ROOT_DIR);
+                                if (healed.totalHealed > 0) {
+                                    suppressWatcherUntil = Date.now() + 800;
+                                    healed.renamed.forEach(r => {
+                                        console.log(`🛠️ [Auto-Heal] Contrato renomeado: ${r.from} -> ${r.to} (${r.file})`);
+                                    });
+                                    healed.fixedLinks.forEach(f => {
+                                        console.log(`🛠️ [Auto-Heal] Link corrigido em ${f.file}: ${f.from} -> ${f.to}`);
+                                    });
+                                }
+                            } finally {
+                                isHealingWatcher = false;
+                            }
+                        }
+                    }
                     console.log(`⚡ [Watcher] Alteração detectada no Vault (${eventType}): ${filename}`);
                     broadcastEvent('vault-updated', { file: filename, eventType, time: Date.now() });
                 }, 300);
@@ -3566,6 +3591,19 @@ function startServer(port, maxAttempts = 10) {
             '   ⭐ Star on GitHub: https://github.com/alfredorcamara/ai-second-brain'
         ));
         console.log('═══════════════════════════════════════════════════════════\n');
+        // Auto-cura inicial dos contratos de projetos no boot do servidor
+        try {
+            const startupHeal = healAllProjects(ROOT_DIR);
+            if (startupHeal.totalHealed > 0) {
+                console.log(i18nCli.tr(
+                    `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contrato(s)/link(s) normalizado(s) automaticamente em projects/:`,
+                    `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contract(s)/link(s) automatically normalized in projects/:`
+                ));
+                startupHeal.renamed.forEach(r => console.log(`   • ${r.file}: ${r.from} -> ${r.to}`));
+                startupHeal.fixedLinks.forEach(f => console.log(`   • ${f.file}: ${f.from} -> ${f.to}`));
+                console.log('');
+            }
+        } catch (_) {}
         setupWatcher();
         openBrowser(url);
     });

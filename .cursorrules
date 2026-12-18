@@ -32,4 +32,5 @@ O objetivo deste ecossistema é garantir persistência de memória, governança 
 5. **SEMPRE** consulte o `LESSONS_LEARNED.md` do projeto e `memory/lessons-learned.md` antes de arquitetar ou modificar integrações para não repetir erros já documentados.
 6. **SEMPRE** mantenha o arquivo `CURRENT_STATE.md` e a memória do projeto atualizados ao concluir tarefas.
 7. **SEMPRE** valide o resultado de qualquer operação de IA.
+8. **SEMPRE** use nomes exatos em `SCREAMING_SNAKE_CASE` nos arquivos de projeto (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`), **NUNCA** crie links Markdown `[texto](caminho)` para arquivos/pastas inexistentes (use crase `` `caminho` `` para exemplos) e valide edições de `.md` com `npm run doctor` (ou `npm run doctor:fix`).
 

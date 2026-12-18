@@ -8,6 +8,7 @@
     "scan": "node scripts/scan-vault.js",
     "serve": "node server.js",
     "doctor": "node scripts/doctor.js",
+    "doctor:fix": "node scripts/doctor.js --fix",
     "check": "node scripts/doctor.js",
     "test": "node scripts/run-tests.js",
     "project:new": "node scripts/create-project.js",

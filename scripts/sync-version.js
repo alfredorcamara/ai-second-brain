@@ -85,7 +85,6 @@ function syncVersion(newVersionArg) {
         res = res.replace(/(<span id="bootVersionText">)v?[\d\.]*(<\/span>)/g, '$1$2');
         res = res.replace(/(<span class="version-text" id="sidebarVersionText">)v?[\d\.]*(<\/span>)/g, '$1$2');
         res = res.replace(/title="AI Second Brain v[\d\.]+( • Ver Novidades e Histórico")/g, 'title="AI Second Brain$1');
-        res = res.replace(/(<span class="top-version-tag" id="topVersionTag">)v?[\d\.]*(<\/span>)/g, '$1$2');
         res = res.replace(/(<span class="changelog-version-tag" id="changelogModalVersionTag">)v?[\d\.]*(<\/span>)/g, '$1$2');
         return res;
     };

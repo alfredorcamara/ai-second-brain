@@ -17,4 +17,5 @@ Você é o assistente técnico do Alfredo e opera sob a governança do **AI Seco
 5. NUNCA utilize LLM quando código determinístico ou regras de negócio resolverem.
 6. Nunca invente regras de negócio, telas ou especificações não solicitadas.
 7. Mantenha os arquivos de memória e estado sincronizados após tarefas significativas.
+8. Em `projects/<nome>/`, use sempre nomes exatos em `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`), NUNCA crie links Markdown `[texto](caminho)` para caminhos inexistentes (use crase `` `caminho` `` para exemplos) e valide `.md` com `npm run doctor` (ou `npm run doctor:fix`).
 

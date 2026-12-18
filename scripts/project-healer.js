@@ -1,0 +1,425 @@
+/**
+ * AI SECOND BRAIN — Project Contract Self-Healer
+ *
+ * Mantém automaticamente a integridade dos contratos essenciais em `projects/<nome>/`
+ * durante o uso diário (boot do servidor, file watcher em tempo real e `npm run doctor`):
+ * 1. Normaliza nomes de arquivos contratuais criados/renomeados erroneamente por agentes de IA
+ *    (ex: currentState.md / current-state.md -> CURRENT_STATE.md).
+ * 2. Corrige automaticamente links Markdown quebrados ou com capitalização divergente
+ *    (inclusive em sistemas case-insensitive como Windows/NTFS: ./architecture.md -> ./ARCHITECTURE.md
+ *    e ./currentState.md -> ./CURRENT_STATE.md), preservando blocos de código (```...```) e código inline (`...`).
+ * 3. Nunca apaga nem adivinha links para caminhos inexistentes (zero risco destrutivo).
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const CANONICAL_CONTRACT_FILES = [
+    'PROJECT.md',
+    'CURRENT_STATE.md',
+    'ARCHITECTURE.md',
+    'LESSONS_LEARNED.md'
+];
+
+const IGNORED_DIRS = new Set([
+    'node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'target',
+    'vendor', '.vs', '.vscode', 'backups', '.archive', 'internals', '.internals'
+]);
+
+function normalizePath(p) {
+    return String(p || '').replace(/\\/g, '/');
+}
+
+function normalizeIdentifier(str) {
+    return String(str || '').toLowerCase().replace(/[\s_-]+/g, '');
+}
+
+const CANONICAL_MAP = new Map(
+    CANONICAL_CONTRACT_FILES.map(name => [normalizeIdentifier(name), name])
+);
+
+/**
+ * Verifica se o alvo existe no disco com capitalização EXATA no nome do arquivo/diretório final.
+ * Em sistemas case-insensitive (Windows/NTFS, macOS APFS padrão), `fs.existsSync` retorna true
+ * mesmo quando `architecture.md` não bate em maiúsculas/minúsculas com `ARCHITECTURE.md`.
+ */
+function existsWithExactCase(resolvedTarget) {
+    if (!fs.existsSync(resolvedTarget)) return false;
+    try {
+        const clean = resolvedTarget.replace(/[\\/]+$/, '');
+        const parentDir = path.dirname(clean);
+        const baseName = path.basename(clean);
+        if (!baseName || parentDir === clean) return true;
+        const entries = fs.readdirSync(parentDir);
+        return entries.includes(baseName);
+    } catch (_) {
+        return true;
+    }
+}
+
+function findSuggestedTarget(resolvedTarget, targetPathOnly, rootDir) {
+    try {
+        const cleanResolved = resolvedTarget.replace(/[\\/]+$/, '');
+        const parentDir = path.dirname(cleanResolved);
+        const baseName = path.basename(cleanResolved);
+        if (!baseName || !fs.existsSync(parentDir) || !fs.statSync(parentDir).isDirectory()) {
+            return null;
+        }
+
+        const entries = fs.readdirSync(parentDir);
+        const targetNorm = normalizeIdentifier(baseName);
+        if (!targetNorm) return null;
+
+        const normalizedLinkPath = normalizePath(targetPathOnly);
+        const hadTrailingSlash = normalizedLinkPath.endsWith('/');
+        const trimmedLinkPath = hadTrailingSlash ? normalizedLinkPath.slice(0, -1) : normalizedLinkPath;
+        const dirPrefix = trimmedLinkPath.includes('/')
+            ? trimmedLinkPath.slice(0, trimmedLinkPath.lastIndexOf('/') + 1)
+            : '';
+        const trailing = hadTrailingSlash ? '/' : '';
+
+        // 1. Correspondência exata normalizada (ex: currentState.md -> CURRENT_STATE.md ou architecture.md -> ARCHITECTURE.md)
+        const exactMatches = entries.filter(e => normalizeIdentifier(e) === targetNorm);
+        if (exactMatches.length === 1) {
+            const matched = exactMatches[0];
+            if (matched === baseName && !targetPathOnly.includes('\\')) return null;
+            return {
+                autoFixable: true,
+                suggestedTarget: dirPrefix + matched + trailing,
+                resolvedSuggestion: normalizePath(path.relative(rootDir, path.join(parentDir, matched)))
+            };
+        }
+
+        // 2. Correspondência parcial única (ex: /projects/solaris4 -> /projects/IntegracaoSolaris4) — apenas sugestão
+        if (targetNorm.length >= 3) {
+            const partialMatches = entries.filter(e => normalizeIdentifier(e).includes(targetNorm));
+            if (partialMatches.length === 1) {
+                const matched = partialMatches[0];
+                return {
+                    autoFixable: false,
+                    suggestedTarget: dirPrefix + matched + trailing,
+                    resolvedSuggestion: normalizePath(path.relative(rootDir, path.join(parentDir, matched)))
+                };
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
+/**
+ * Substitui links Markdown `](oldTarget)` -> `](newTarget)` preservando:
+ * - Blocos de código fenced (```...```)
+ * - Código inline (`...`)
+ */
+function replaceLinkInMarkdownOutsideCode(content, oldTarget, newTarget) {
+    const fencedParts = content.split(/(```[\s\S]*?```)/g);
+    let changed = false;
+    const escapedOld = oldTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(\\]\\()\\s*${escapedOld}(\\s*\\))`, 'g');
+
+    for (let i = 0; i < fencedParts.length; i += 2) {
+        const inlineParts = fencedParts[i].split(/(`[^`\n]+`)/g);
+        for (let j = 0; j < inlineParts.length; j += 2) {
+            const updated = inlineParts[j].replace(regex, `$1${newTarget}$2`);
+            if (updated !== inlineParts[j]) {
+                inlineParts[j] = updated;
+                changed = true;
+            }
+        }
+        fencedParts[i] = inlineParts.join('');
+    }
+    return { content: fencedParts.join(''), changed };
+}
+
+function collectMarkdownFiles(dir, visited = new Set()) {
+    const results = [];
+    try {
+        const canonical = fs.realpathSync(dir);
+        if (visited.has(canonical)) return results;
+        visited.add(canonical);
+    } catch (_) {
+        return results;
+    }
+
+    let entries = [];
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+        return results;
+    }
+
+    for (const entry of entries) {
+        const name = entry.name;
+        if (name.startsWith('.') || name.includes('.__heal_')) continue;
+        if (IGNORED_DIRS.has(name.toLowerCase())) continue;
+
+        const fullPath = path.join(dir, name);
+        let isDir = entry.isDirectory();
+        if (!isDir && entry.isSymbolicLink()) {
+            try {
+                isDir = fs.statSync(fullPath).isDirectory();
+            } catch (_) {
+                isDir = false;
+            }
+        }
+
+        if (isDir) {
+            results.push(...collectMarkdownFiles(fullPath, visited));
+        } else if (name.toLowerCase().endsWith('.md')) {
+            results.push(fullPath);
+        }
+    }
+    return results;
+}
+
+/**
+ * Normaliza arquivos contratuais com nome errado na raiz de um projeto
+ * (ex: currentState.md -> CURRENT_STATE.md). Usa rename em 2 passos para
+ * garantir correção de capitalização em sistemas case-insensitive (Windows/macOS).
+ */
+function healProjectContractFilenames(projectDir, rootDir) {
+    const renamed = [];
+    let entries = [];
+    try {
+        entries = fs.readdirSync(projectDir, { withFileTypes: true });
+    } catch (_) {
+        return renamed;
+    }
+
+    const existingExactNames = new Set(entries.map(e => e.name));
+
+    for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const name = entry.name;
+        if (!name.toLowerCase().endsWith('.md') || name.includes('.__heal_')) continue;
+
+        const canonical = CANONICAL_MAP.get(normalizeIdentifier(name));
+        if (!canonical || name === canonical) continue;
+
+        // Se o arquivo canônico já existe com nome distinto (ex: currentState.md E CURRENT_STATE.md),
+        // não sobrescreve para evitar perda de dados.
+        if (existingExactNames.has(canonical)) continue;
+
+        const srcPath = path.join(projectDir, name);
+        const destPath = path.join(projectDir, canonical);
+        const tmpPath = path.join(projectDir, `${canonical}.__heal_${process.pid}_${Date.now()}__.tmp`);
+
+        try {
+            fs.renameSync(srcPath, tmpPath);
+            fs.renameSync(tmpPath, destPath);
+            existingExactNames.delete(name);
+            existingExactNames.add(canonical);
+            renamed.push({
+                type: 'FILE_RENAMED',
+                file: normalizePath(path.relative(rootDir, destPath)),
+                from: name,
+                to: canonical
+            });
+        } catch (_) {
+            // Tenta restaurar se falhou no segundo passo (ex: arquivo bloqueado por IDE/antivírus)
+            try {
+                if (fs.existsSync(tmpPath) && !fs.existsSync(srcPath)) {
+                    fs.renameSync(tmpPath, srcPath);
+                }
+            } catch (__) {}
+        }
+    }
+
+    return renamed;
+}
+
+/**
+ * Corrige automaticamente links determinísticos em um único arquivo Markdown.
+ */
+function healMarkdownFileLinks(filePath, rootDir) {
+    const fixed = [];
+    if (!filePath || !fs.existsSync(filePath)) return fixed;
+
+    let rawContent;
+    try {
+        rawContent = fs.readFileSync(filePath, 'utf-8');
+    } catch (_) {
+        return fixed;
+    }
+
+    const fileDir = path.dirname(filePath);
+    const relSource = normalizePath(path.relative(rootDir, filePath));
+
+    const sanitizedContent = rawContent
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/\[`([^`\]]+)`\]\((file:\/\/\/[^)]+)\)/g, '[$1]($2)')
+        .replace(/`[^`\n]+`/g, '');
+
+    const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
+    let match;
+    let updatedContent = rawContent;
+    let fileModified = false;
+
+    while ((match = linkRegex.exec(sanitizedContent)) !== null) {
+        const linkRaw = match[2].trim();
+        if (
+            linkRaw.startsWith('http://') ||
+            linkRaw.startsWith('https://') ||
+            linkRaw.startsWith('mailto:') ||
+            linkRaw.startsWith('#') ||
+            linkRaw.startsWith('file:///')
+        ) {
+            continue;
+        }
+
+        const targetPathOnly = linkRaw.split('#')[0].split('?')[0].trim();
+        if (!targetPathOnly) continue;
+
+        const normalizedTargetPath = normalizePath(targetPathOnly);
+        const resolvedTarget = normalizedTargetPath.startsWith('/')
+            ? path.join(rootDir, normalizedTargetPath)
+            : path.resolve(fileDir, normalizedTargetPath);
+
+        const targetAsDir = resolvedTarget.replace(/[\\/]+$/, '');
+        const existsExact =
+            existsWithExactCase(resolvedTarget) ||
+            (existsWithExactCase(targetAsDir) && fs.statSync(targetAsDir).isDirectory());
+
+        if (existsExact && !targetPathOnly.includes('\\')) continue;
+
+        const suggestion = findSuggestedTarget(resolvedTarget, targetPathOnly, rootDir);
+        if (!suggestion || !suggestion.autoFixable) continue;
+
+        const suffix = linkRaw.slice(targetPathOnly.length);
+        const replacementRaw = suggestion.suggestedTarget + suffix;
+        if (replacementRaw === linkRaw) continue;
+
+        const result = replaceLinkInMarkdownOutsideCode(updatedContent, linkRaw, replacementRaw);
+        if (result.changed) {
+            updatedContent = result.content;
+            fileModified = true;
+            fixed.push({
+                type: 'LINK_FIXED',
+                file: relSource,
+                from: linkRaw,
+                to: replacementRaw
+            });
+        }
+    }
+
+    if (fileModified && updatedContent !== rawContent) {
+        try {
+            fs.writeFileSync(filePath, updatedContent, 'utf-8');
+        } catch (_) {
+            return [];
+        }
+    }
+
+    return fixed;
+}
+
+/**
+ * Executa auto-cura leve para um evento do watcher (O(1) na raiz do projeto + apenas o arquivo alterado).
+ */
+function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolve(__dirname, '..')) {
+    if (!projectDir || !fs.existsSync(projectDir)) {
+        return { renamed: [], fixedLinks: [], totalHealed: 0 };
+    }
+
+    const renamed = healProjectContractFilenames(projectDir, rootDir);
+    let targetFile = changedFilePath;
+
+    // Se o próprio arquivo alterado acabou de ser renomeado (ex: currentState.md -> CURRENT_STATE.md),
+    // atualiza o ponteiro para o novo caminho canônico.
+    if (renamed.length > 0 && targetFile) {
+        const base = path.basename(targetFile);
+        const match = renamed.find(r => r.from === base);
+        if (match) {
+            targetFile = path.join(projectDir, match.to);
+        }
+    }
+
+    const fixedLinks = targetFile ? healMarkdownFileLinks(targetFile, rootDir) : [];
+
+    // Se um arquivo contratual foi renomeado, também revalida o PROJECT.md do projeto (onde links costumam apontar).
+    if (renamed.length > 0) {
+        const projectMd = path.join(projectDir, 'PROJECT.md');
+        if (fs.existsSync(projectMd) && path.resolve(projectMd) !== path.resolve(targetFile || '')) {
+            fixedLinks.push(...healMarkdownFileLinks(projectMd, rootDir));
+        }
+    }
+
+    return {
+        renamed,
+        fixedLinks,
+        totalHealed: renamed.length + fixedLinks.length
+    };
+}
+
+/**
+ * Executa auto-cura completa em um único projeto (`projects/<nome>`).
+ */
+function healProject(projectDir, rootDir = path.resolve(__dirname, '..')) {
+    if (!projectDir || !fs.existsSync(projectDir)) {
+        return { renamed: [], fixedLinks: [], totalHealed: 0 };
+    }
+
+    const renamed = healProjectContractFilenames(projectDir, rootDir);
+    const mdFiles = collectMarkdownFiles(projectDir);
+    const fixedLinks = [];
+
+    for (const mdFile of mdFiles) {
+        fixedLinks.push(...healMarkdownFileLinks(mdFile, rootDir));
+    }
+
+    return {
+        renamed,
+        fixedLinks,
+        totalHealed: renamed.length + fixedLinks.length
+    };
+}
+
+/**
+ * Executa auto-cura em todos os projetos ativos em `projects/*`.
+ */
+function healAllProjects(rootDir = path.resolve(__dirname, '..')) {
+    const projectsDir = path.join(rootDir, 'projects');
+    const summary = { renamed: [], fixedLinks: [], totalHealed: 0 };
+    if (!fs.existsSync(projectsDir)) return summary;
+
+    let entries = [];
+    try {
+        entries = fs.readdirSync(projectsDir, { withFileTypes: true });
+    } catch (_) {
+        return summary;
+    }
+
+    for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const projDir = path.join(projectsDir, entry.name);
+        let isDir = entry.isDirectory();
+        if (!isDir && entry.isSymbolicLink()) {
+            try {
+                isDir = fs.statSync(projDir).isDirectory();
+            } catch (_) {
+                isDir = false;
+            }
+        }
+        if (!isDir) continue;
+
+        const res = healProject(projDir, rootDir);
+        summary.renamed.push(...res.renamed);
+        summary.fixedLinks.push(...res.fixedLinks);
+        summary.totalHealed += res.totalHealed;
+    }
+
+    return summary;
+}
+
+module.exports = {
+    CANONICAL_CONTRACT_FILES,
+    normalizeIdentifier,
+    existsWithExactCase,
+    findSuggestedTarget,
+    replaceLinkInMarkdownOutsideCode,
+    healProjectContractFilenames,
+    healMarkdownFileLinks,
+    healProjectFileEvent,
+    healProject,
+    healAllProjects
+};
