@@ -22,6 +22,8 @@ const localeDocsManager = require('./scripts/locale-docs-manager');
 const { formatAiErrorResponse, resolveLang } = require('./scripts/ai-error-decision-provider');
 const usageLedger = require('./scripts/usage-ledger');
 const aiPricing = require('./scripts/ai-pricing');
+const bridgeTemplates = require('./scripts/bridge-templates');
+const brainMcp = require('./scripts/brain-mcp');
 
 
 // ─── Hardened USD -> BRL Exchange Rate Fetcher (Zero SSRF, Zero Redirects, Strict Allowlist) ───
@@ -213,6 +215,7 @@ function broadcastEvent(type, data) {
 
 // Watch workspace for changes in markdown files
 let debounceTimer = null;
+let telemetryWatchTimer = null;
 let watcherActive = false;
 let suppressWatcherUntil = 0;
 
@@ -221,8 +224,18 @@ function setupWatcher() {
     try {
         fs.watch(ROOT_DIR, { recursive: true }, (eventType, filename) => {
             if (!filename) return;
-            if (Date.now() < suppressWatcherUntil) return;
             const norm = filename.replace(/\\/g, '/');
+
+            // Eventos gravados pelo servidor MCP externo (VS Code, Visual Studio, Claude, Cursor)
+            if (norm.startsWith('.brain-telemetry/') && norm.endsWith('.jsonl')) {
+                clearTimeout(telemetryWatchTimer);
+                telemetryWatchTimer = setTimeout(() => {
+                    broadcastEvent('usage-updated', { kind: 'ide-mcp', time: Date.now() });
+                }, 250);
+                return;
+            }
+
+            if (Date.now() < suppressWatcherUntil) return;
             if (norm.includes('node_modules') || norm.includes('.git') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
 
             if (norm.endsWith('brain.config.json')) {
@@ -2118,6 +2131,312 @@ External repository linked to AI Second Brain.
             }));
         } catch (err) {
             res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    // ============================================================
+    // IDE MCP INTEGRATION (VS Code Copilot, Visual Studio Pro, Claude, Cursor, Windsurf)
+    // ============================================================
+    if (pathname === '/api/ide/mcp/status' && req.method === 'GET') {
+        try {
+            const requestedProject = (parsedUrl.searchParams.get('project') || '').trim();
+            const projects = brainMcp.listAvailableProjects();
+            const activeProject = requestedProject && projects.includes(requestedProject)
+                ? requestedProject
+                : (projects[0] || '');
+
+            const presets = bridgeTemplates.buildIdeMcpPresets({
+                rootDir: ROOT_DIR,
+                projectName: activeProject
+            });
+
+            const configuredFiles = {};
+            let projectRealPath = '';
+            if (activeProject) {
+                const projDir = path.join(ROOT_DIR, 'projects', activeProject);
+                try {
+                    const st = fs.lstatSync(projDir);
+                    projectRealPath = st.isSymbolicLink() ? fs.readlinkSync(projDir) : projDir;
+                } catch (_) {
+                    projectRealPath = projDir;
+                }
+
+                for (const [ideId, preset] of Object.entries(presets)) {
+                    const targetFile = bridgeTemplates.resolveMcpTargetFile(projDir, preset);
+                    const bridgeTarget = preset.bridgeFile ? path.join(projDir, preset.bridgeFile) : null;
+                    let hasMcp = false;
+                    if (fs.existsSync(targetFile)) {
+                        try {
+                            const parsed = JSON.parse(fs.readFileSync(targetFile, 'utf-8'));
+                            const group = (parsed && typeof parsed[preset.rootKey] === 'object' && !Array.isArray(parsed[preset.rootKey]))
+                                ? parsed[preset.rootKey]
+                                : null;
+                            const entry = group && group['ai-second-brain'];
+                            const expectedClient = preset.config?.[preset.rootKey]?.['ai-second-brain']?.env?.BRAIN_IDE_CLIENT || '';
+                            const actualClient = entry?.env?.BRAIN_IDE_CLIENT || '';
+                            const clientMatches = !expectedClient || !actualClient || actualClient === expectedClient;
+                            const scriptArg = Array.isArray(entry?.args)
+                                ? entry.args.find(a => String(a).includes('brain-mcp.js'))
+                                : '';
+                            const scriptExists = Boolean(scriptArg && fs.existsSync(String(scriptArg)));
+                            hasMcp = Boolean(entry && clientMatches && scriptExists);
+                        } catch (_) {}
+                    }
+                    let hasValidBridge = true;
+                    if (bridgeTarget) {
+                        hasValidBridge = false;
+                        if (fs.existsSync(bridgeTarget)) {
+                            try {
+                                const bridgeRaw = fs.readFileSync(bridgeTarget, 'utf-8');
+                                hasValidBridge = bridgeRaw.includes('ai-second-brain') && bridgeRaw.includes('get_project_context');
+                            } catch (_) {}
+                        }
+                    }
+                    configuredFiles[ideId] = {
+                        configured: hasMcp && hasValidBridge,
+                        hasMcpFile: hasMcp,
+                        hasValidBridge,
+                        file: preset.file,
+                        bridgeFile: preset.bridgeFile || ''
+                    };
+                }
+            }
+
+            const summary = usageLedger.getSummary({ period: '30d', project: activeProject || 'all', provider: 'all' });
+
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify({
+                success: true,
+                mcpScriptPath: path.join(ROOT_DIR, 'scripts', 'brain-mcp.js'),
+                tools: brainMcp.TOOLS_MANIFEST.map(t => ({
+                    name: t.name,
+                    readOnly: Boolean(t.annotations && t.annotations.readOnlyHint)
+                })),
+                projects,
+                activeProject,
+                projectRealPath,
+                presets,
+                configuredFiles,
+                telemetry: summary.ideMcp || {
+                    connected: false,
+                    totalCalls: 0,
+                    deliveredTokens: 0,
+                    savedTokens: 0,
+                    savedCostUsd: 0,
+                    lastSeen: null,
+                    clients: [],
+                    tools: []
+                }
+            }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/ide/mcp/configure' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const project = String(body.project || '').trim();
+            const ideId = String(body.ideId || '').trim();
+            const projects = brainMcp.listAvailableProjects();
+
+            if (!project || !projects.includes(project)) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione um projeto válido para gravar a configuração MCP.' }));
+                return;
+            }
+            if (!ideId) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione a IDE que deseja conectar.' }));
+                return;
+            }
+
+            const projectDir = path.join(ROOT_DIR, 'projects', project);
+            suppressWatcherUntil = Date.now() + 800;
+            const result = bridgeTemplates.writeIdeMcpConfig({
+                projectDir,
+                projectName: project,
+                rootDir: ROOT_DIR,
+                ideId
+            });
+
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, project, ...result }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/ide/mcp/remove' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const project = String(body.project || '').trim();
+            const ideId = String(body.ideId || '').trim();
+            const projects = brainMcp.listAvailableProjects();
+
+            if (!project || !projects.includes(project)) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione um projeto válido para remover a configuração MCP.' }));
+                return;
+            }
+            if (!ideId) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione a IDE que deseja desconectar.' }));
+                return;
+            }
+
+            const projectDir = path.join(ROOT_DIR, 'projects', project);
+            suppressWatcherUntil = Date.now() + 800;
+            const result = bridgeTemplates.removeIdeMcpConfig({
+                projectDir,
+                projectName: project,
+                rootDir: ROOT_DIR,
+                ideId
+            });
+
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, project, ...result }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/ide/acp/status' && req.method === 'GET') {
+        try {
+            const requestedProject = (parsedUrl.searchParams.get('project') || '').trim();
+            const projects = brainMcp.listAvailableProjects();
+            const activeProject = requestedProject && projects.includes(requestedProject)
+                ? requestedProject
+                : (projects[0] || '');
+
+            let projectRealPath = '';
+            if (activeProject) {
+                const projDir = path.join(ROOT_DIR, 'projects', activeProject);
+                try {
+                    const st = fs.lstatSync(projDir);
+                    projectRealPath = st.isSymbolicLink() ? fs.readlinkSync(projDir) : projDir;
+                } catch (_) {
+                    projectRealPath = projDir;
+                }
+            }
+
+            const presets = bridgeTemplates.buildIdeAcpPresets({
+                rootDir: ROOT_DIR,
+                projectName: activeProject
+            });
+
+            const configuredFiles = {};
+            for (const [ideId, preset] of Object.entries(presets)) {
+                let configured = false;
+                if (preset.canAutoWrite) {
+                    const targetFile = bridgeTemplates.resolveAcpTargetFile(preset);
+                    if (targetFile && fs.existsSync(targetFile)) {
+                        try {
+                            const parsed = JSON.parse(bridgeTemplates.stripJsonComments(fs.readFileSync(targetFile, 'utf-8')));
+                            const servers = (parsed && typeof parsed.agent_servers === 'object' && !Array.isArray(parsed.agent_servers))
+                                ? parsed.agent_servers
+                                : {};
+                            configured = Object.values(servers).some((entry) => {
+                                const scriptArg = Array.isArray(entry?.args)
+                                    ? entry.args.find(a => String(a).includes('brain-acp-proxy.js'))
+                                    : '';
+                                return Boolean(scriptArg && fs.existsSync(String(scriptArg)));
+                            });
+                        } catch (_) {}
+                    }
+                }
+                configuredFiles[ideId] = {
+                    configured,
+                    canAutoWrite: Boolean(preset.canAutoWrite),
+                    file: preset.configFile || ''
+                };
+            }
+
+            const summary = usageLedger.getSummary({ period: '30d', project: activeProject || 'all', provider: 'all' });
+
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify({
+                success: true,
+                proxyScriptPath: path.join(ROOT_DIR, 'scripts', 'brain-acp-proxy.js'),
+                projects,
+                activeProject,
+                projectRealPath,
+                presets,
+                configuredFiles,
+                telemetry: summary.ideAcp || {
+                    connected: false,
+                    totalEvents: 0,
+                    totalTokens: 0,
+                    totalCostUsd: 0,
+                    lastSeen: null,
+                    projects: [],
+                    agents: []
+                }
+            }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/ide/acp/configure' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const project = String(body.project || '').trim();
+            const ideId = String(body.ideId || '').trim();
+            if (!ideId) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione o editor ACP que deseja configurar.' }));
+                return;
+            }
+            const result = bridgeTemplates.writeIdeAcpConfig({
+                projectName: project,
+                rootDir: ROOT_DIR,
+                ideId
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, project, ...result }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/ide/acp/remove' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const project = String(body.project || '').trim();
+            const ideId = String(body.ideId || '').trim();
+            if (!ideId) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ success: false, error: 'Selecione o editor ACP que deseja desconectar.' }));
+                return;
+            }
+            const result = bridgeTemplates.removeIdeAcpConfig({
+                projectName: project,
+                rootDir: ROOT_DIR,
+                ideId
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: true, project, ...result }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ success: false, error: err.message }));
         }
         return;

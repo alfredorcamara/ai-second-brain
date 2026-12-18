@@ -60,6 +60,13 @@ aprendidas, você documenta tudo em um formato que:
 3. Verifica checklist de qualidades arquiteturais (desacoplamento, segurança, resiliência).
 4. Registra findings e recomendações em um novo ADR.
 
+### Cenário 6: Conectar sua IDE (MCP + ACP) e acompanhar Economia de IA
+
+1. Abra o painel **💚 Economia & Consumo de IA** no Cockpit e clique em **Conectar IDE (MCP)**.
+2. Na aba **MCP · Contexto & Economia**, selecione o projeto e sua IDE (VS Code + Copilot, Visual Studio Pro, Claude Code, Antigravity, Cursor AI, Windsurf, Cline/Roo ou Padrão Universal) e clique em **Configurar automaticamente**.
+3. Opcionalmente, para agentes compatíveis com o padrão **ACP** (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains), alterne para **ACP · Consumo Real de Código** e copie a configuração do proxy `brain-acp-proxy.js` para medir tokens e custo reais de todo prompt de codificação.
+4. Programe normalmente na sua IDE — as consultas, economias de contexto e (no ACP) consumo real aparecem ao vivo no Cockpit mesmo quando ele estava fechado durante o trabalho.
+
 ## Fluxo de uma sessão de trabalho
 
 ```

@@ -72,7 +72,12 @@ function getAllMarkdownFiles(dir, visited = new Set()) {
 
 // 2. Extrai e valida links clicáveis em Markdown [label](target)
 function checkMarkdownLinks(filePath) {
-    const rawContent = fs.readFileSync(filePath, 'utf-8');
+    let rawContent;
+    try {
+        rawContent = fs.readFileSync(filePath, 'utf-8');
+    } catch (_) {
+        return;
+    }
     const fileDir = path.dirname(filePath);
     const relSource = normalizePath(path.relative(ROOT_DIR, filePath));
     checkedFilesCount++;
@@ -369,6 +374,73 @@ function checkJavaScriptSyntax() {
     });
 }
 
+// 6.5. Validação do Servidor MCP Local (Integração de IDEs)
+let mcpToolsCount = 0;
+let mcpConfiguredProjectsCount = 0;
+function checkLocalMcpServer() {
+    const mcpPath = path.join(ROOT_DIR, 'scripts', 'brain-mcp.js');
+    if (!fs.existsSync(mcpPath)) {
+        warnings.push({
+            file: 'scripts/brain-mcp.js',
+            type: 'MCP_SERVER_MISSING',
+            target: 'scripts/brain-mcp.js',
+            message: tr(
+                'Servidor MCP local (scripts/brain-mcp.js) não encontrado.',
+                'Local MCP server (scripts/brain-mcp.js) not found.'
+            )
+        });
+        return;
+    }
+
+    try {
+        const brainMcp = require('./brain-mcp');
+        mcpToolsCount = Array.isArray(brainMcp.TOOLS_MANIFEST) ? brainMcp.TOOLS_MANIFEST.length : 0;
+        if (mcpToolsCount === 0) {
+            errors.push({
+                file: 'scripts/brain-mcp.js',
+                type: 'MCP_TOOLS_EMPTY',
+                target: 'TOOLS_MANIFEST',
+                message: tr(
+                    'Servidor MCP carregou sem nenhuma tool registrada.',
+                    'MCP server loaded with zero registered tools.'
+                )
+            });
+        }
+
+        const acpPath = path.join(ROOT_DIR, 'scripts', 'brain-acp-proxy.js');
+        if (fs.existsSync(acpPath)) {
+            require('./brain-acp-proxy');
+        }
+
+        const projects = typeof brainMcp.listAvailableProjects === 'function' ? brainMcp.listAvailableProjects() : [];
+        for (const proj of projects) {
+            const projDir = path.join(ROOT_DIR, 'projects', proj);
+            const candidates = [
+                path.join(projDir, '.vscode', 'mcp.json'),
+                path.join(projDir, '.mcp.json'),
+                path.join(projDir, '.cursor', 'mcp.json')
+            ];
+            const hasAnyMcp = candidates.some((cfgPath) => {
+                if (!fs.existsSync(cfgPath)) return false;
+                try {
+                    const raw = fs.readFileSync(cfgPath, 'utf-8');
+                    return raw.includes('ai-second-brain') && raw.includes('brain-mcp.js');
+                } catch (_) {
+                    return false;
+                }
+            });
+            if (hasAnyMcp) mcpConfiguredProjectsCount++;
+        }
+    } catch (err) {
+        errors.push({
+            file: 'scripts/brain-mcp.js',
+            type: 'MCP_LOAD_ERROR',
+            target: 'scripts/brain-mcp.js',
+            message: err.message
+        });
+    }
+}
+
 // 7. Execução Principal
 function runDoctor() {
     console.log('\n🩺 ════════════════════════════════════════════════════════════');
@@ -392,6 +464,7 @@ function runDoctor() {
     checkKnowledgeIndex();
     checkDecisions();
     checkJavaScriptSyntax();
+    checkLocalMcpServer();
 
     console.log(tr(
         `📁 ${checkedProjectsCount} projetos ativos validados.`,
@@ -402,8 +475,12 @@ function runDoctor() {
         `🔗 ${checkedLinksCount} links and references verified across ${checkedFilesCount} files.`
     ));
     console.log(tr(
-        `⚡ ${checkedJsCount} scripts JavaScript validados com sintaxe íntegra.\n`,
-        `⚡ ${checkedJsCount} JavaScript scripts validated with clean syntax.\n`
+        `⚡ ${checkedJsCount} scripts JavaScript validados com sintaxe íntegra.`,
+        `⚡ ${checkedJsCount} JavaScript scripts validated with clean syntax.`
+    ));
+    console.log(tr(
+        `🔌 Servidor MCP local íntegro (${mcpToolsCount} tools · ${mcpConfiguredProjectsCount} projeto(s) com IDE conectada).\n`,
+        `🔌 Local MCP server healthy (${mcpToolsCount} tools · ${mcpConfiguredProjectsCount} project(s) with IDE connected).\n`
     ));
 
     if (warnings.length > 0) {

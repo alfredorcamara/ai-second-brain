@@ -173,13 +173,28 @@ AI_SECOND_BRAIN/
 | `start-brain.bat --en` *(ou `--pt`)* | Inicia o servidor diretamente forçando o idioma selecionado (English / Português) |
 | `npm run project:new <nome>` | Cria um novo projeto assistido por IA com contratos de governança |
 | `npm run project:link <nome> <caminho>` | Vincula um repositório Git existente no seu PC via junção NTFS sem duplicar arquivos |
-| `npm run doctor` *(ou `npm run check`)* | Executa o linter de integridade: valida links Markdown, contratos de projetos e **sintaxe de 100% dos scripts JS** |
+| `npm run doctor` *(ou `npm run check`)* | Executa o linter de integridade: valida links Markdown, contratos de projetos, integridade MCP/ACP e **sintaxe de 100% dos scripts JS** |
+| `npm test` | Executa todas as suítes automatizadas (`test-ai-error-jev`, `test-usage-ledger`, `test-brain-mcp`, `test-brain-acp`) + self-tests MCP/ACP |
 | `npm run version:sync` | Sincroniza automaticamente a versão do `package.json` em todas as interfaces HTML, apps e dicionários |
 | `npm run scan` | Força a re-varredura do cofre e atualiza o snapshot estático para visualização offline |
 | `npm run sync:demo` | Sincroniza os assets visuais e o cofre curado diretamente para o repositório do site público |
 | `npm run lang:pt` | Define o idioma para Português e sincroniza todos os documentos do framework em <30ms |
 | `npm run lang:en` | Define o idioma para Inglês e sincroniza todos os documentos do framework em <30ms |
 | `npm run lang:auto` | Restaura a detecção automática de idioma baseada no Sistema Operacional |
+
+---
+
+## 🔌 Integração Universal de IDEs (MCP Local + Proxy ACP)
+
+O AI Second Brain conecta-se diretamente à sua IDE de codificação com **zero dependências externas**, **zero prompts gravados** e funcionamento **mesmo com o Cockpit fechado**:
+
+- **MCP Local (`scripts/brain-mcp.js`) — Contexto Cirúrgico & Economia em todas as IDEs:**
+  - Compatível com **GitHub Copilot (VS Code & Visual Studio Pro)**, **Claude Code**, **Google Antigravity**, **Cursor AI**, **Windsurf**, **Cline / Roo** e **Padrão Universal (`AGENTS.md`)**.
+  - Configuração em 1 clique pelo modal **`Conectar IDE (MCP)`** dentro do painel **Economia & Consumo de IA** (mesclagem segura que preserva outros servidores MCP e remoção cirúrgica com confirmação).
+  - Expõe 5 tools locais (`get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate`, `log_dev_session`) e contabiliza consultas e economia de contexto em tempo real via SSE.
+- **Proxy ACP Transparente (`scripts/brain-acp-proxy.js`) — Tokens & Custo Reais de Codificação:**
+  - Compatível com agentes e editores do padrão aberto **Agent Client Protocol (ACP)**: **Claude Code (ACP)**, **Gemini CLI (ACP)**, **Codex CLI (ACP)**, **Zed Editor** e **JetBrains IDEs**.
+  - Escuta passivamente os eventos oficiais `session/update` (`usage_update`) sobre `stdio` e registra **100% dos tokens reais e custo real** de qualquer prompt de codificação como consumo **`🟢 Medido`** no painel de Economia.
 
 ---
 

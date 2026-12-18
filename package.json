@@ -1,6 +1,6 @@
 {
   "name": "ai-second-brain",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Seu segundo cérebro para desenvolvimento com IA. Organiza conhecimento, decisões, memória e governança para todos os seus projetos.",
   "main": "server.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "serve": "node server.js",
     "doctor": "node scripts/doctor.js",
     "check": "node scripts/doctor.js",
+    "test": "node scripts/run-tests.js",
     "project:new": "node scripts/create-project.js",
     "project:link": "node scripts/link-project.js",
     "build:demo": "python ../AI_SECOND_BRAIN-SITE/demo/tools/build_demo_vault.py",

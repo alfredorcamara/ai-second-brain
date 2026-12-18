@@ -129,6 +129,19 @@ O portal web do AI Second Brain (`docs/brain-ui/`) oferece três modos de trabal
 
 ---
 
+## 6.5. Integração Universal de IDEs (MCP Local + Proxy ACP)
+
+Além das pontes estáticas em Markdown, o AI Second Brain oferece duas camadas complementares de integração direta com a IDE do desenvolvedor (ambas 100% locais, zero dependências e funcionando **mesmo com o Cockpit fechado**):
+
+- **Camada 1 — Servidor MCP Local (`scripts/brain-mcp.js`):**
+  - Funciona em **todas as IDEs com suporte a MCP**: GitHub Copilot (VS Code e Visual Studio Professional), Claude Code, Google Antigravity (`~/.gemini/config/mcp_config.json`), Cursor AI, Windsurf, Cline / Roo e Padrão Universal.
+  - Entrega contexto cirúrgico (`get_project_context`), busca no cofre (`search_brain`), reaproveitamento do Research Lab (`get_research_summary`), verificação JEV em 0ms (`check_decision_gate`) e registro de sessões (`log_dev_session`), contabilizando automaticamente a economia de contexto no painel **Economia & Consumo de IA**.
+- **Camada 2 — Proxy ACP Transparente (`scripts/brain-acp-proxy.js`):**
+  - Para agentes e editores compatíveis com o **Agent Client Protocol (ACP)** (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains), captura passivamente os eventos oficiais `session/update` (`usage_update`) sobre `stdio`, medindo **tokens reais e custo real** de todo prompt de codificação sem armazenar prompts ou código-fonte.
+- **Gestão Visual no Cockpit:** configurável pelo modal **Conectar sua IDE ao AI Second Brain** (com alternador `MCP | ACP`, mesclagem segura e remoção cirúrgica com confirmação).
+
+---
+
 ## 7. Checklists de Governança & FAQ Técnico
 
 ### Checklist de Início de Tarefa

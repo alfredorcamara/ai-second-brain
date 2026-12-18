@@ -20,6 +20,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { tr } = require('./i18n-cli');
 
@@ -82,6 +83,13 @@ function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir 
 
 ## 4. Verificação de Aderência
 Se o desenvolvedor perguntar *"o que dizem suas instruções do projeto?"*, leia os contratos da Seção 1 e responda citando o nome do projeto, a stack oficial lida de \`${p}PROJECT.md\`, o status atual lido de \`${p}CURRENT_STATE.md\` e as regras das Seções 2 e 3.
+
+## 5. Integração Automática via MCP (Economia de Contexto & Telemetria)
+Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
+- **Antes de criar páginas, formulários, endpoints ou alterar código relevante:** chame automaticamente \`get_project_context(project="${projectName}", topic="<resumo da tarefa>")\` para receber contexto cirúrgico sem precisar varrer o repositório inteiro.
+- **Para dúvidas técnicas, padrões ou histórico:** use \`search_brain\` ou \`get_research_summary\` antes de ler múltiplos arquivos.
+- **Antes de sugerir chamadas a LLMs ou regras de decisão:** consulte \`check_decision_gate\` (0ms).
+- **Ao concluir uma entrega relevante:** registre um resumo conciso com \`log_dev_session\`.
 `,
 `# Instructions for ${meta.tool} — ${projectName}
 
@@ -112,6 +120,13 @@ Se o desenvolvedor perguntar *"o que dizem suas instruções do projeto?"*, leia
 
 ## 4. Adherence Check
 If the developer asks *"what do your project instructions say?"*, read the contracts in Section 1 and answer citing the project name, the official stack read from \`${p}PROJECT.md\`, the current status read from \`${p}CURRENT_STATE.md\`, and the rules in Sections 2 and 3.
+
+## 5. Automatic MCP Integration (Surgical Context & Telemetry)
+When the **\`ai-second-brain\`** MCP server is available in this IDE:
+- **Before creating pages, forms, endpoints, or making meaningful code changes:** automatically call \`get_project_context(project="${projectName}", topic="<short task summary>")\` to receive surgical context without scanning the whole repository.
+- **For technical questions, patterns, or prior research:** call \`search_brain\` or \`get_research_summary\` before reading multiple files.
+- **Before proposing LLM calls or decision logic:** call \`check_decision_gate\` (0ms).
+- **When finishing a meaningful task:** call \`log_dev_session\` with a concise summary.
 `);
 }
 
@@ -205,6 +220,615 @@ function deleteBridges({ projectDir, tools }) {
     return { deleted };
 }
 
+/**
+ * Presets de configuração MCP para todas as principais IDEs e agentes de código.
+ * Usa transporte stdio (node brain-mcp.js) para funcionar mesmo com o Cockpit fechado.
+ */
+function buildIdeMcpPresets({ rootDir, projectName = '' } = {}) {
+    const root = rootDir || path.resolve(__dirname, '..');
+    const mcpScript = path.join(root, 'scripts', 'brain-mcp.js');
+    const envBlock = (clientId) => {
+        const env = { BRAIN_IDE_CLIENT: clientId };
+        if (projectName) env.BRAIN_PROJECT = projectName;
+        return env;
+    };
+
+    const serverEntryStd = (clientId) => ({
+        command: 'node',
+        args: [mcpScript],
+        env: envBlock(clientId)
+    });
+
+    const serverEntryVscode = (clientId) => ({
+        type: 'stdio',
+        command: 'node',
+        args: [mcpScript],
+        env: envBlock(clientId)
+    });
+
+    return {
+        'vscode-copilot': {
+            id: 'vscode-copilot',
+            name: 'GitHub Copilot (VS Code)',
+            icon: '💙',
+            file: '.vscode/mcp.json',
+            bridgeKey: 'copilot',
+            bridgeFile: BRIDGES.copilot.file,
+            rootKey: 'servers',
+            canAutoWrite: true,
+            config: {
+                servers: {
+                    'ai-second-brain': serverEntryVscode('VS Code + Copilot')
+                }
+            }
+        },
+        'visual-studio': {
+            id: 'visual-studio',
+            name: 'GitHub Copilot (Visual Studio Pro)',
+            icon: '💜',
+            file: '.mcp.json',
+            bridgeKey: 'copilot',
+            bridgeFile: BRIDGES.copilot.file,
+            rootKey: 'servers',
+            canAutoWrite: true,
+            config: {
+                servers: {
+                    'ai-second-brain': serverEntryVscode('Visual Studio Pro')
+                }
+            }
+        },
+        'claude-code': {
+            id: 'claude-code',
+            name: 'Claude Code',
+            icon: '🟠',
+            file: '.mcp.json',
+            bridgeKey: 'claude',
+            bridgeFile: BRIDGES.claude.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Claude')
+                }
+            }
+        },
+        'antigravity': {
+            id: 'antigravity',
+            name: 'Antigravity',
+            icon: '🪐',
+            file: '~/.gemini/config/mcp_config.json',
+            bridgeKey: 'antigravity',
+            bridgeFile: BRIDGES.antigravity.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Google Antigravity')
+                }
+            }
+        },
+        'cursor': {
+            id: 'cursor',
+            name: 'Cursor AI',
+            icon: '⚡',
+            file: '.cursor/mcp.json',
+            bridgeKey: 'cursor',
+            bridgeFile: BRIDGES.cursor.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Cursor')
+                }
+            }
+        },
+        'windsurf': {
+            id: 'windsurf',
+            name: 'Windsurf',
+            icon: '🌊',
+            file: '.mcp.json',
+            bridgeKey: 'windsurf',
+            bridgeFile: BRIDGES.windsurf.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Windsurf')
+                }
+            }
+        },
+        'cline': {
+            id: 'cline',
+            name: 'Cline / Roo',
+            icon: '🤖',
+            file: '.mcp.json',
+            bridgeKey: 'cline',
+            bridgeFile: BRIDGES.cline.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Cline / Roo Code')
+                }
+            }
+        },
+        'agents': {
+            id: 'agents',
+            name: 'Padrão Universal',
+            icon: '🌐',
+            file: '.mcp.json',
+            bridgeKey: 'agents',
+            bridgeFile: BRIDGES.agents.file,
+            rootKey: 'mcpServers',
+            canAutoWrite: true,
+            config: {
+                mcpServers: {
+                    'ai-second-brain': serverEntryStd('Universal Agent (MCP)')
+                }
+            }
+        }
+    };
+}
+
+function resolveMcpTargetFile(projectDir, preset) {
+    if (!preset || !preset.file) return '';
+    if (preset.file.startsWith('~/') || preset.file.startsWith('~\\')) {
+        return path.join(os.homedir(), preset.file.slice(2));
+    }
+    return path.join(projectDir, preset.file);
+}
+
+/**
+ * Grava ou mescla a configuração MCP dentro da pasta do projeto (ou config global ~/ da IDE)
+ * sem apagar outros servidores MCP existentes.
+ */
+function writeIdeMcpConfig({ projectDir, projectName, rootDir, ideId }) {
+    const presets = buildIdeMcpPresets({ rootDir, projectName });
+    const preset = presets[ideId];
+    if (!preset) {
+        throw new Error(`IDE preset não suportado: ${ideId}`);
+    }
+
+    const targetFile = resolveMcpTargetFile(projectDir, preset);
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+
+    let existing = {};
+    let merged = false;
+    if (fs.existsSync(targetFile)) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(targetFile, 'utf-8'));
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                existing = parsed;
+                merged = true;
+            }
+        } catch (_) {
+            existing = {};
+        }
+    }
+
+    const rk = preset.rootKey;
+    const currentServers = (existing[rk] && typeof existing[rk] === 'object' && !Array.isArray(existing[rk]))
+        ? existing[rk]
+        : {};
+
+    const nextJson = {
+        ...existing,
+        [rk]: {
+            ...currentServers,
+            ...preset.config[rk]
+        }
+    };
+
+    fs.writeFileSync(targetFile, JSON.stringify(nextJson, null, 2) + '\n', 'utf-8');
+
+    // Detecta se o projeto é um vínculo externo (junction/symlink) para usar prefixo './' na ponte
+    let isLinkedProject = false;
+    try {
+        isLinkedProject = fs.lstatSync(projectDir).isSymbolicLink();
+    } catch (_) {}
+
+    // Atualiza/cria também a ponte .md correspondente para ativar o gatilho automático do MCP
+    const bridgeResult = writeBridges({
+        projectDir,
+        projectName,
+        rootDir,
+        tools: [preset.bridgeKey],
+        pathPrefix: isLinkedProject ? './' : '',
+        overwrite: true
+    });
+
+    return {
+        ideId,
+        file: preset.file,
+        absolutePath: targetFile,
+        merged,
+        bridgeUpdated: bridgeResult.created
+    };
+}
+
+/**
+ * Remove apenas a entrada "ai-second-brain" da configuração MCP do projeto (ou config global ~/ da IDE).
+ * Preserva outros servidores MCP existentes; só remove o arquivo se ficar vazio.
+ * Não apaga pontes .md nem histórico de telemetria.
+ */
+function removeIdeMcpConfig({ projectDir, projectName, rootDir, ideId }) {
+    const presets = buildIdeMcpPresets({ rootDir, projectName });
+    const preset = presets[ideId];
+    if (!preset) {
+        throw new Error(`IDE preset não suportado: ${ideId}`);
+    }
+
+    const targetFile = resolveMcpTargetFile(projectDir, preset);
+    if (!fs.existsSync(targetFile)) {
+        return { ideId, file: preset.file, removed: false, fileDeleted: false, preservedOthers: false };
+    }
+
+    let parsed = null;
+    try {
+        parsed = JSON.parse(fs.readFileSync(targetFile, 'utf-8'));
+    } catch (_) {
+        throw new Error(`Não foi possível ler ${preset.file} como JSON válido; remova manualmente por segurança.`);
+    }
+
+    const rk = preset.rootKey;
+    const serversObj = (parsed && typeof parsed[rk] === 'object' && !Array.isArray(parsed[rk])) ? parsed[rk] : null;
+    if (!serversObj || !Object.prototype.hasOwnProperty.call(serversObj, 'ai-second-brain')) {
+        return { ideId, file: preset.file, removed: false, fileDeleted: false, preservedOthers: true };
+    }
+
+    delete serversObj['ai-second-brain'];
+
+    const remainingServers = Object.keys(serversObj);
+    const otherTopKeys = Object.keys(parsed).filter(k => k !== rk);
+    const isGlobalHomeFile = preset.file.startsWith('~/') || preset.file.startsWith('~\\');
+
+    if (remainingServers.length === 0 && otherTopKeys.length === 0 && !isGlobalHomeFile) {
+        fs.unlinkSync(targetFile);
+        const parentRel = path.dirname(preset.file).replace(/\\/g, '/');
+        if (parentRel === '.vscode' || parentRel === '.cursor') {
+            const parentAbs = path.join(projectDir, parentRel);
+            try {
+                if (fs.existsSync(parentAbs) && fs.readdirSync(parentAbs).length === 0) {
+                    fs.rmdirSync(parentAbs);
+                }
+            } catch (_) {}
+        }
+        return { ideId, file: preset.file, removed: true, fileDeleted: true, preservedOthers: false };
+    }
+
+    if (remainingServers.length === 0 && !isGlobalHomeFile) {
+        delete parsed[rk];
+    }
+    fs.writeFileSync(targetFile, JSON.stringify(parsed, null, 2) + '\n', 'utf-8');
+    return { ideId, file: preset.file, removed: true, fileDeleted: false, preservedOthers: true };
+}
+
+/**
+ * Remove comentários (// e /* * /) e vírgulas finais (JSONC) fora de strings
+ * para permitir leitura segura de arquivos como o settings.json do Zed.
+ */
+function stripJsonComments(raw) {
+    let out = '';
+    let inStr = false;
+    let escaped = false;
+    let inLineComment = false;
+    let inBlockComment = false;
+
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        const next = raw[i + 1];
+
+        if (inLineComment) {
+            if (ch === '\n') {
+                inLineComment = false;
+                out += ch;
+            }
+            continue;
+        }
+        if (inBlockComment) {
+            if (ch === '*' && next === '/') {
+                inBlockComment = false;
+                i++;
+            }
+            continue;
+        }
+        if (inStr) {
+            out += ch;
+            if (escaped) {
+                escaped = false;
+            } else if (ch === '\\') {
+                escaped = true;
+            } else if (ch === '"') {
+                inStr = false;
+            }
+            continue;
+        }
+
+        if (ch === '"') {
+            inStr = true;
+            out += ch;
+        } else if (ch === '/' && next === '/') {
+            inLineComment = true;
+            i++;
+        } else if (ch === '/' && next === '*') {
+            inBlockComment = true;
+            i++;
+        } else {
+            out += ch;
+        }
+    }
+    return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function resolveAcpTargetFile(preset) {
+    if (!preset || !preset.canAutoWrite) return '';
+    if (preset.id === 'zed-acp') {
+        if (process.platform === 'win32') {
+            const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+            return path.join(appData, 'Zed', 'settings.json');
+        }
+        return path.join(os.homedir(), '.config', 'zed', 'settings.json');
+    }
+    if (preset.id === 'jetbrains-acp') {
+        return path.join(os.homedir(), '.jetbrains', 'acp.json');
+    }
+    return '';
+}
+
+/**
+ * Presets de configuração ACP (Agent Client Protocol) para captura de consumo real
+ * de tokens e custo (`session/update` -> `usage_update`) via `scripts/brain-acp-proxy.js`.
+ */
+function buildIdeAcpPresets({ rootDir, projectName = '' } = {}) {
+    const root = rootDir || path.resolve(__dirname, '..');
+    const proxyScript = path.join(root, 'scripts', 'brain-acp-proxy.js');
+    const projArgs = projectName ? ['--project', projectName] : [];
+
+    const makeEntry = (agentLabel, targetCmd, targetArgs = [], includeProject = true) => {
+        const scopedProjArgs = includeProject ? projArgs : [];
+        const fullArgs = [proxyScript, ...scopedProjArgs, '--agent', agentLabel, '--', targetCmd, ...targetArgs];
+        const quotedProxy = `"${proxyScript}"`;
+        const projCli = (includeProject && projectName) ? ` --project "${projectName}"` : '';
+        const cliTail = [targetCmd, ...targetArgs].join(' ');
+        return {
+            command: 'node',
+            args: fullArgs,
+            commandLine: `node ${quotedProxy}${projCli} --agent "${agentLabel}" -- ${cliTail}`
+        };
+    };
+
+    const claudeEntry = makeEntry('Claude Code (ACP)', 'npx', ['-y', '@zed-industries/claude-code-acp'], true);
+    const geminiEntry = makeEntry('Gemini CLI (ACP)', 'gemini', ['--experimental-acp'], true);
+    const codexEntry = makeEntry('Codex CLI (ACP)', 'npx', ['-y', '@zed-industries/codex-acp'], true);
+
+    // Editores globais (Zed / JetBrains) omitem --project para auto-detectar o workspace via cwd
+    const claudeGlobalEntry = makeEntry('Claude Code (ACP)', 'npx', ['-y', '@zed-industries/claude-code-acp'], false);
+    const geminiGlobalEntry = makeEntry('Gemini CLI (ACP)', 'gemini', ['--experimental-acp'], false);
+
+    const zedDisplayFile = process.platform === 'win32'
+        ? '%APPDATA%\\Zed\\settings.json'
+        : '~/.config/zed/settings.json';
+
+    return {
+        'zed-acp': {
+            id: 'zed-acp',
+            name: 'Zed Editor',
+            agentLabel: 'Claude Code (ACP)',
+            configFile: zedDisplayFile,
+            canAutoWrite: true,
+            isGlobal: true,
+            supportsComments: true,
+            commandLine: claudeGlobalEntry.commandLine,
+            config: {
+                agent_servers: {
+                    'Claude Code (AI Second Brain)': {
+                        command: claudeGlobalEntry.command,
+                        args: claudeGlobalEntry.args
+                    },
+                    'Gemini CLI (AI Second Brain)': {
+                        command: geminiGlobalEntry.command,
+                        args: geminiGlobalEntry.args
+                    }
+                }
+            }
+        },
+        'jetbrains-acp': {
+            id: 'jetbrains-acp',
+            name: 'JetBrains IDEs (IntelliJ / Rider / WebStorm)',
+            agentLabel: 'Claude Code (ACP)',
+            configFile: '~/.jetbrains/acp.json',
+            canAutoWrite: true,
+            isGlobal: true,
+            supportsComments: false,
+            commandLine: claudeGlobalEntry.commandLine,
+            config: {
+                agent_servers: {
+                    'Claude Code (AI Second Brain)': {
+                        command: claudeGlobalEntry.command,
+                        args: claudeGlobalEntry.args
+                    },
+                    'Gemini CLI (AI Second Brain)': {
+                        command: geminiGlobalEntry.command,
+                        args: geminiGlobalEntry.args
+                    }
+                }
+            }
+        },
+        'claude-code-acp': {
+            id: 'claude-code-acp',
+            name: 'Claude Code (ACP · Outro Editor)',
+            agentLabel: 'Claude Code (ACP)',
+            configFile: 'ACP agent_servers · Claude Code',
+            canAutoWrite: false,
+            supportsComments: false,
+            commandLine: claudeEntry.commandLine,
+            config: {
+                agent_servers: {
+                    'Claude Code (AI Second Brain)': {
+                        command: claudeEntry.command,
+                        args: claudeEntry.args
+                    }
+                }
+            }
+        },
+        'gemini-cli-acp': {
+            id: 'gemini-cli-acp',
+            name: 'Gemini CLI (ACP · Outro Editor)',
+            agentLabel: 'Gemini CLI (ACP)',
+            configFile: 'ACP agent_servers · Gemini CLI',
+            canAutoWrite: false,
+            supportsComments: false,
+            commandLine: geminiEntry.commandLine,
+            config: {
+                agent_servers: {
+                    'Gemini CLI (AI Second Brain)': {
+                        command: geminiEntry.command,
+                        args: geminiEntry.args
+                    }
+                }
+            }
+        },
+        'codex-acp': {
+            id: 'codex-acp',
+            name: 'Codex CLI (ACP · Outro Editor)',
+            agentLabel: 'Codex CLI (ACP)',
+            configFile: 'ACP agent_servers · Codex CLI',
+            canAutoWrite: false,
+            supportsComments: false,
+            commandLine: codexEntry.commandLine,
+            config: {
+                agent_servers: {
+                    'Codex CLI (AI Second Brain)': {
+                        command: codexEntry.command,
+                        args: codexEntry.args
+                    }
+                }
+            }
+        }
+    };
+}
+
+/**
+ * Grava ou mescla a configuração ACP no arquivo do editor (Zed / JetBrains) sem apagar
+ * configurações existentes. Cria backup .bak na primeira alteração e adiciona comentário
+ * identificador em formatos que suportam JSONC (Zed).
+ */
+function writeIdeAcpConfig({ projectName = '', rootDir, ideId, targetFileOverride = '' } = {}) {
+    const presets = buildIdeAcpPresets({ rootDir, projectName });
+    const preset = presets[ideId];
+    if (!preset || !preset.canAutoWrite) {
+        throw new Error(`Auto-configuração ACP disponível apenas para editores com arquivo fixo (Zed e JetBrains).`);
+    }
+
+    const targetFile = targetFileOverride || resolveAcpTargetFile(preset);
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+
+    let existing = {};
+    let merged = false;
+    let backupCreated = false;
+
+    if (fs.existsSync(targetFile)) {
+        const raw = fs.readFileSync(targetFile, 'utf-8');
+        if (raw.trim()) {
+            try {
+                const parsed = JSON.parse(stripJsonComments(raw));
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    existing = parsed;
+                    merged = true;
+                }
+            } catch (_) {
+                throw new Error(`Não foi possível interpretar ${preset.configFile} com segurança. Copie o JSON manualmente na aba JSON / Comando.`);
+            }
+            const bakPath = `${targetFile}.ai-second-brain.bak`;
+            if (!fs.existsSync(bakPath)) {
+                try {
+                    fs.writeFileSync(bakPath, raw, 'utf-8');
+                    backupCreated = true;
+                } catch (_) {}
+            }
+        }
+    }
+
+    const currentServers = (existing.agent_servers && typeof existing.agent_servers === 'object' && !Array.isArray(existing.agent_servers))
+        ? existing.agent_servers
+        : {};
+
+    const nextJson = {
+        ...existing,
+        agent_servers: {
+            ...currentServers,
+            ...preset.config.agent_servers
+        }
+    };
+
+    const headerComment = preset.supportsComments
+        ? `// Configurado pelo AI Second Brain (Proxy ACP local — zero prompts gravados)\n`
+        : '';
+
+    fs.writeFileSync(targetFile, headerComment + JSON.stringify(nextJson, null, 2) + '\n', 'utf-8');
+
+    return {
+        ideId,
+        file: preset.configFile,
+        absolutePath: targetFile,
+        merged,
+        backupCreated
+    };
+}
+
+/**
+ * Remove apenas as entradas do AI Second Brain (`brain-acp-proxy.js`) do arquivo ACP do editor,
+ * preservando todas as demais configurações e agentes do usuário.
+ */
+function removeIdeAcpConfig({ projectName = '', rootDir, ideId, targetFileOverride = '' } = {}) {
+    const presets = buildIdeAcpPresets({ rootDir, projectName });
+    const preset = presets[ideId];
+    if (!preset || !preset.canAutoWrite) {
+        throw new Error(`Remoção automática ACP disponível apenas para Zed e JetBrains.`);
+    }
+
+    const targetFile = targetFileOverride || resolveAcpTargetFile(preset);
+    if (!fs.existsSync(targetFile)) {
+        return { ideId, file: preset.configFile, removed: false, preservedOthers: false };
+    }
+
+    let parsed = null;
+    try {
+        parsed = JSON.parse(stripJsonComments(fs.readFileSync(targetFile, 'utf-8')));
+    } catch (_) {
+        throw new Error(`Não foi possível ler ${preset.configFile} com segurança; remova manualmente.`);
+    }
+
+    const servers = (parsed && typeof parsed.agent_servers === 'object' && !Array.isArray(parsed.agent_servers))
+        ? parsed.agent_servers
+        : null;
+    if (!servers) {
+        return { ideId, file: preset.configFile, removed: false, preservedOthers: true };
+    }
+
+    let removedCount = 0;
+    for (const [key, val] of Object.entries(servers)) {
+        const isOurs = key.includes('(AI Second Brain)') ||
+            key.includes('(Second Brain)') ||
+            (Array.isArray(val?.args) && val.args.some(a => String(a).includes('brain-acp-proxy.js')));
+        if (isOurs) {
+            delete servers[key];
+            removedCount++;
+        }
+    }
+
+    if (removedCount === 0) {
+        return { ideId, file: preset.configFile, removed: false, preservedOthers: true };
+    }
+
+    if (Object.keys(servers).length === 0) {
+        delete parsed.agent_servers;
+    }
+
+    fs.writeFileSync(targetFile, JSON.stringify(parsed, null, 2) + '\n', 'utf-8');
+    return { ideId, file: preset.configFile, removed: true, removedCount, preservedOthers: true };
+}
+
 module.exports = {
     BRIDGES,
     ALL_KEYS,
@@ -213,7 +837,16 @@ module.exports = {
     deleteBridges,
     normalizePrefix,
     getActiveBridgeKey,
-    getDefaultBridgeTools
+    getDefaultBridgeTools,
+    buildIdeMcpPresets,
+    buildIdeAcpPresets,
+    stripJsonComments,
+    resolveMcpTargetFile,
+    resolveAcpTargetFile,
+    writeIdeMcpConfig,
+    removeIdeMcpConfig,
+    writeIdeAcpConfig,
+    removeIdeAcpConfig
 };
 
 if (require.main === module) {

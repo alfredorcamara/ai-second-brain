@@ -15341,6 +15341,12 @@ function humanizeUsageStage(stage, isEn) {
         'quickstart-refine': isEn ? 'Quickstart contract isolation' : 'Isolamento cirúrgico no Quickstart',
         'session-capture': isEn ? 'Session Capture' : 'Captura de Sessão',
         'locale-translate': isEn ? 'Document translation' : 'Tradução de documento',
+        'ide-mcp-get_project_context': isEn ? 'IDE surgical context' : 'Contexto cirúrgico na IDE',
+        'ide-mcp-search_brain': isEn ? 'IDE brain search' : 'Busca no Cérebro via IDE',
+        'ide-mcp-get_research_summary': isEn ? 'IDE research reuse' : 'Reaproveitamento de pesquisa na IDE',
+        'ide-mcp-check_decision_gate': isEn ? 'IDE JEV decision gate' : 'AI Decision Gate na IDE',
+        'ide-mcp-log_dev_session': isEn ? 'IDE dev session log' : 'Registro de sessão da IDE',
+        'ide-acp-coding': isEn ? 'IDE coding session (ACP)' : 'Codificação na IDE (ACP)',
         general: isEn ? 'AI operation' : 'Operação com IA'
     };
     return map[stage] || stage || (isEn ? 'AI operation' : 'Operação com IA');
@@ -15376,7 +15382,8 @@ function humanizeStrategyShort(strategy, isEn) {
         cache: isEn ? 'Response cache hit' : 'Resposta servida do cache',
         'research-reuse': isEn ? 'Reused file' : 'Arquivo reaproveitado',
         jev: isEn ? 'JEV local decision (0ms)' : 'Decisão local JEV (0ms)',
-        'surgical-context': isEn ? 'Surgical context' : 'Contexto cirúrgico'
+        'surgical-context': isEn ? 'Surgical context' : 'Contexto cirúrgico',
+        'ide-mcp': isEn ? 'IDE via MCP' : 'IDE conectada (MCP)'
     };
     return map[strategy] || strategy;
 }
@@ -15919,7 +15926,9 @@ function renderUsageDashboard(summary, balance) {
     const brlRate = summary.pricing?.brlRate || 5.5;
     const consoles = summary.pricing?.providerConsoles || {};
     const budget = summary.budget || {};
-    const isEmpty = (t.totalCalls || 0) === 0 && (t.savedTokens || 0) === 0 && (t.recoveryCount || 0) === 0;
+    const ideMcp = summary.ideMcp || { connected: false, totalCalls: 0, deliveredTokens: 0, savedTokens: 0, savedCostUsd: 0, clients: [], tools: [] };
+    const ideAcp = summary.ideAcp || { connected: false, totalEvents: 0, totalTokens: 0, totalCostUsd: 0, projects: [], agents: [] };
+    const isEmpty = (t.totalCalls || 0) === 0 && (t.savedTokens || 0) === 0 && (t.recoveryCount || 0) === 0 && (ideMcp.totalCalls || 0) === 0 && (ideAcp.totalEvents || 0) === 0;
 
     const periodOptions = [
         { v: 'today', l: isEn ? 'Today' : 'Hoje' },
@@ -15935,6 +15944,20 @@ function renderUsageDashboard(summary, balance) {
     const provOpts = (summary.filters?.availableProviders || [])
         .map(p => `<option value="${escapeHtml(p)}" ${usageUiState.provider === p ? 'selected' : ''}>${escapeHtml(p.toUpperCase())}</option>`)
         .join('');
+
+    const isAllProjectsScope = !usageUiState.project || usageUiState.project === 'all';
+    const hasAnyIdeActivity = Boolean(ideMcp.connected || ideAcp.connected);
+    const ideProjectsList = Array.from(new Set([
+        ...(Array.isArray(ideMcp.projects) ? ideMcp.projects : []),
+        ...(Array.isArray(ideAcp.projects) ? ideAcp.projects : [])
+    ])).sort();
+    const toolbarIdeBtnLabel = hasAnyIdeActivity
+        ? (isAllProjectsScope
+            ? (isEn
+                ? `IDEs (${ideProjectsList.length || 1} ${ideProjectsList.length === 1 ? 'project' : 'projects'})`
+                : `IDEs (${ideProjectsList.length || 1} ${ideProjectsList.length === 1 ? 'projeto' : 'projetos'})`)
+            : (isEn ? 'IDE Connected' : 'IDE Conectada'))
+        : (isEn ? 'Connect IDE (MCP)' : 'Conectar IDE (MCP)');
 
     const headerHtml = `
         <div class="usage-header">
@@ -15959,6 +15982,9 @@ function renderUsageDashboard(summary, balance) {
                 ${(usageUiState.period !== '30d' || usageUiState.project !== 'all' || usageUiState.provider !== 'all')
                     ? `<button type="button" class="usage-btn usage-clear-filter-btn" onclick="resetUsageFilters()" title="${isEn ? 'Reset period, project and provider filters' : 'Voltar para Últimos 30 dias · Todos'}">✕ ${isEn ? 'Clear filters' : 'Limpar filtros'}</button>`
                     : ''}
+                <button type="button" class="usage-btn ide-connect-btn ${hasAnyIdeActivity ? 'connected' : ''}" onclick="openIdeMcpConnectModal()" title="${isEn ? 'Connect VS Code (Copilot), Visual Studio Pro, Claude, Antigravity, Cursor or Windsurf via local MCP / ACP' : 'Conectar VS Code (Copilot), Visual Studio Pro, Claude, Antigravity, Cursor ou Windsurf via MCP / ACP local'}">
+                    ${hasAnyIdeActivity ? '🟢' : '🔌'} ${toolbarIdeBtnLabel}
+                </button>
                 <button type="button" class="usage-btn accent" onclick="toggleUsageCurrency()" title="${isEn ? 'Switch display currency (manual rate)' : 'Alternar moeda de exibição (taxa manual)'}">
                     💱 ${usageUiState.currency}
                 </button>
@@ -15969,11 +15995,113 @@ function renderUsageDashboard(summary, balance) {
         </div>
     `;
 
+    const ideMcpIconSvg = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline><line x1="14" y1="4" x2="10" y2="20"></line></svg>`;
+    const ideMcpBtnIconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`;
+
+    const formatCompactProjectList = (list, maxVisible = 2) => {
+        const arr = Array.isArray(list) ? list.filter(Boolean) : [];
+        if (arr.length === 0) return '';
+        if (arr.length <= maxVisible) return arr.join(', ');
+        const rest = arr.length - maxVisible;
+        return `${arr.slice(0, maxVisible).join(', ')} +${rest} ${isEn ? (rest === 1 ? 'project' : 'projects') : (rest === 1 ? 'projeto' : 'projetos')}`;
+    };
+    const ideProjectsSummaryText = formatCompactProjectList(ideProjectsList, 2);
+    const ideProjectsFullTitle = ideProjectsList.join(', ');
+
+    const ideMcpBannerHtml = hasAnyIdeActivity ? `
+        <div class="ide-mcp-banner connected">
+            <div class="ide-mcp-banner-left">
+                <div class="ide-mcp-banner-icon" aria-hidden="true">${ideMcpIconSvg}</div>
+                <div>
+                    <div class="ide-mcp-banner-title">
+                        <span>${isAllProjectsScope
+                            ? (isEn
+                                ? `IDE Activity (${ideMcp.connected && ideAcp.connected ? 'MCP + ACP' : (ideAcp.connected ? 'ACP' : 'MCP')}) · ${ideProjectsList.length || 1} ${ideProjectsList.length === 1 ? 'connected project' : 'connected projects'}`
+                                : `Atividade na IDE (${ideMcp.connected && ideAcp.connected ? 'MCP + ACP' : (ideAcp.connected ? 'ACP' : 'MCP')}) · ${ideProjectsList.length || 1} ${ideProjectsList.length === 1 ? 'projeto conectado' : 'projetos conectados'}`)
+                            : (isEn
+                                ? `Connected IDE Activity (${ideMcp.connected && ideAcp.connected ? 'MCP + ACP' : (ideAcp.connected ? 'ACP' : 'MCP')}) · ${escapeHtml(usageUiState.project)}`
+                                : `Atividade na IDE Conectada (${ideMcp.connected && ideAcp.connected ? 'MCP + ACP' : (ideAcp.connected ? 'ACP' : 'MCP')}) · ${escapeHtml(usageUiState.project)}`)}</span>
+                        ${ideMcp.connected ? `<span class="usage-badge measured">🟢 ${ideMcp.totalCalls} ${isEn ? (ideMcp.totalCalls === 1 ? 'query' : 'queries') : (ideMcp.totalCalls === 1 ? 'consulta' : 'consultas')}</span>` : ''}
+                        ${ideMcp.connected ? `<span class="usage-badge estimated">🟡 +${formatCompactTokens(ideMcp.savedTokens)} ${isEn ? 'tokens saved' : 'tokens economizados'}</span>` : ''}
+                        ${ideAcp.connected ? `<span class="usage-badge measured">⚡ ${formatCompactTokens(ideAcp.totalTokens)} ${isEn ? 'ACP tokens' : 'tokens ACP'}</span>` : ''}
+                    </div>
+                    <p class="ide-mcp-banner-desc">
+                        ${isAllProjectsScope
+                            ? (isEn
+                                ? `Showing activity only from projects that already queried the Brain via MCP${ideProjectsSummaryText ? ` (<strong title="${escapeHtml(ideProjectsFullTitle)}">${escapeHtml(ideProjectsSummaryText)}</strong>)` : ''}, delivering <strong>${formatCompactTokens(ideMcp.deliveredTokens)}</strong> tokens of surgical context. Filter by a specific project above to check its individual status.`
+                                : `Exibindo atividade apenas dos projetos que já consultaram o Cérebro via MCP${ideProjectsSummaryText ? ` (<strong title="${escapeHtml(ideProjectsFullTitle)}">${escapeHtml(ideProjectsSummaryText)}</strong>)` : ''}, entregando <strong>${formatCompactTokens(ideMcp.deliveredTokens)}</strong> tokens de contexto cirúrgico. Selecione um projeto específico no filtro acima para ver o status individual.`)
+                            : (isEn
+                                ? `Your coding IDE queried the AI Second Brain automatically for <strong>${escapeHtml(usageUiState.project)}</strong>, receiving <strong>${formatCompactTokens(ideMcp.deliveredTokens)}</strong> tokens of surgical context instead of scanning the whole repository.`
+                                : `Sua IDE consultou o AI Second Brain durante a codificação em <strong>${escapeHtml(usageUiState.project)}</strong>, recebendo <strong>${formatCompactTokens(ideMcp.deliveredTokens)}</strong> tokens de contexto cirúrgico em vez de varrer todo o repositório.`)}
+                    </p>
+                    <div class="ide-mcp-clients-row">
+                        ${(ideMcp.clients || []).map(c => {
+                            const cProjs = Array.isArray(c.projects) ? c.projects.filter(Boolean) : [];
+                            const cProjBadge = isAllProjectsScope && cProjs.length
+                                ? (cProjs.length <= 2
+                                    ? cProjs.join(', ')
+                                    : `${cProjs.length} ${isEn ? 'projects' : 'projetos'}`)
+                                : '';
+                            return `
+                                <span class="ide-mcp-client-chip" ${cProjs.length ? `title="${escapeHtml((isEn ? 'Projects: ' : 'Projetos: ') + cProjs.join(', '))}"` : ''}>
+                                    <span class="ide-mcp-dot"></span>
+                                    <strong>${escapeHtml(c.name)}</strong>
+                                    ${cProjBadge ? `<span style="color:#94a3b8;">· ${escapeHtml(cProjBadge)}</span>` : ''}
+                                    <span>· ${c.calls}x · +${formatCompactTokens(c.savedTokens)} tok</span>
+                                </span>
+                            `;
+                        }).join('')}
+                        ${(ideAcp.agents || []).map(a => {
+                            const aProjs = Array.isArray(a.projects) ? a.projects.filter(Boolean) : [];
+                            const aProjBadge = isAllProjectsScope && aProjs.length
+                                ? (aProjs.length <= 2 ? aProjs.join(', ') : `${aProjs.length} ${isEn ? 'projects' : 'projetos'}`)
+                                : '';
+                            return `
+                                <span class="ide-mcp-client-chip" style="border-color:rgba(129,140,248,0.4);" ${aProjs.length ? `title="${escapeHtml((isEn ? 'ACP Projects: ' : 'Projetos ACP: ') + aProjs.join(', '))}"` : ''}>
+                                    <span class="ide-mcp-dot" style="background:#818cf8;box-shadow:0 0 8px rgba(129,140,248,0.8);"></span>
+                                    <strong>${escapeHtml(a.name)}</strong>
+                                    ${aProjBadge ? `<span style="color:#94a3b8;">· ${escapeHtml(aProjBadge)}</span>` : ''}
+                                    <span>· ${formatCompactTokens(a.tokens)} tok${a.costUsd > 0 ? ` · ~${formatUsageMoney(a.costUsd, brlRate)}` : ''}</span>
+                                </span>
+                            `;
+                        }).join('')}
+                    </div>
+                    <div class="ide-mcp-note">
+                        ℹ️ ${isEn
+                            ? 'Transparency note: closed-account IDEs like GitHub Copilot (VS Code / Visual Studio) do not expose raw code-generation tokens; the numbers above measure the context and decisions saved by AI Second Brain.'
+                            : 'Nota de transparência: IDEs de conta fechada como GitHub Copilot (VS Code / Visual Studio) não expõem os tokens brutos de geração de código; os números acima medem o contexto e as decisões economizadas pelo AI Second Brain.'}
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="usage-btn" onclick="openIdeMcpConnectModal()">⚙️ ${isEn ? 'Manage IDEs' : 'Gerenciar IDEs'}</button>
+        </div>
+    ` : `
+        <div class="ide-mcp-banner">
+            <div class="ide-mcp-banner-left">
+                <div class="ide-mcp-banner-icon" aria-hidden="true">${ideMcpIconSvg}</div>
+                <div>
+                    <div class="ide-mcp-banner-title">
+                        <span>${!isAllProjectsScope
+                            ? (isEn ? `No IDE activity recorded yet for ${escapeHtml(usageUiState.project)}` : `Nenhuma atividade de IDE registrada ainda em ${escapeHtml(usageUiState.project)}`)
+                            : (isEn ? 'Coding in VS Code, Visual Studio, Claude, Antigravity or Cursor?' : 'Codificando no VS Code, Visual Studio, Claude, Antigravity ou Cursor?')}</span>
+                        <span class="usage-badge info">${isEn ? 'Not connected yet' : 'Ainda não conectado'}</span>
+                    </div>
+                    <p class="ide-mcp-banner-desc">
+                        ${isEn
+                            ? 'Today this panel only sees Hub actions (Research Lab, Quickstart, Ask Brain). Connect your IDE via local MCP in 1 click so your AI assistant queries the Second Brain automatically while coding — even with the Cockpit closed.'
+                            : 'Hoje este painel enxerga apenas o que roda no Hub (Research Lab, Quickstart, Pergunte ao Cérebro). Conecte sua IDE via MCP local em 1 clique para que sua IA consulte o Cérebro automaticamente ao codar — mesmo com o Cockpit fechado.'}
+                    </p>
+                </div>
+            </div>
+            <button type="button" class="ide-mcp-primary-btn" onclick="openIdeMcpConnectModal()">${ideMcpBtnIconSvg} ${isEn ? 'Connect IDE in 1 click' : 'Conectar IDE em 1 clique'}</button>
+        </div>
+    `;
+
     const hasActiveFilters = usageUiState.period !== '30d' || usageUiState.project !== 'all' || usageUiState.provider !== 'all';
 
     if (isEmpty) {
         stopUsageQuotaCountdown();
-        container.innerHTML = headerHtml + (hasActiveFilters ? `
+        container.innerHTML = headerHtml + ideMcpBannerHtml + (hasActiveFilters ? `
             <div class="usage-empty">
                 <div style="font-size:36px; margin-bottom:10px;">🔎</div>
                 <h3 style="margin:0 0 8px; color:#f8fafc;">${isEn ? 'No activity matches this filter' : 'Nenhum registro encontrado para este filtro'}</h3>
@@ -16055,7 +16183,8 @@ function renderUsageDashboard(summary, balance) {
         cache: { icon: '♻️', pt: 'Cache de respostas', en: 'Response Cache' },
         'research-reuse': { icon: '🔬', pt: 'Reaproveitamento no Research Lab', en: 'Research Lab File Reuse' },
         jev: { icon: '⚡', pt: 'Decisões JEV (0ms, sem LLM)', en: 'JEV Decisions (0ms, zero LLM)' },
-        'surgical-context': { icon: '🎯', pt: 'Contexto cirúrgico (snippets/isolamento)', en: 'Surgical Context (snippets/isolation)' }
+        'surgical-context': { icon: '🎯', pt: 'Contexto cirúrgico (snippets/isolamento)', en: 'Surgical Context (snippets/isolation)' },
+        'ide-mcp': { icon: '💻', pt: 'Contexto cirúrgico na IDE (MCP)', en: 'IDE Surgical Context (MCP)' }
     };
     const maxStratTok = Math.max(1, ...(summary.strategies || []).map(s => s.tokens || 0));
     const stratRows = (summary.strategies || []).map(s => {
@@ -16125,8 +16254,8 @@ function renderUsageDashboard(summary, balance) {
     // Recent activity feed (linguagem 100% humana, com filtro rápido + ver mais)
     const timeLocale = isEn ? 'en-US' : 'pt-BR';
     const allRecent = Array.isArray(summary.recent) ? summary.recent : [];
-    const isConsumedEvent = (r) => r.kind !== 'saving' && r.kind !== 'recovery' && r.status !== 'error';
-    const isSavingEvent = (r) => r.kind === 'saving';
+    const isConsumedEvent = (r) => r.kind !== 'saving' && r.kind !== 'ide-mcp' && r.kind !== 'recovery' && r.status !== 'error';
+    const isSavingEvent = (r) => r.kind === 'saving' || r.kind === 'ide-mcp';
     const isAlertEvent = (r) => r.status === 'error' || r.kind === 'recovery';
 
     const recentCounts = {
@@ -16173,7 +16302,12 @@ function renderUsageDashboard(summary, balance) {
         let rowTip = '';
         const stageHuman = humanizeUsageStage(r.stage, isEn);
 
-        if (r.kind === 'saving') {
+        if (r.kind === 'ide-mcp') {
+            icon = '💻';
+            const clientLabel = r.client || r.providerName || 'IDE (MCP)';
+            desc = `${clientLabel} · ${stageHuman}${r.project ? ' · ' + r.project : ''}${r.detail ? ' (' + r.detail + ')' : ''}`;
+            right = `<span style="color:#38bdf8; font-weight:700;" title="${escapeHtml(isEn ? 'Surgical context delivered to your IDE via MCP' : 'Contexto cirúrgico entregue para sua IDE via MCP')}">+${formatCompactTokens(r.savedTokens || 0)} ${isEn ? 'tokens saved' : 'tokens economizados'}</span>`;
+        } else if (r.kind === 'saving') {
             icon = r.strategy === 'cache' ? '♻️' : (r.strategy === 'research-reuse' ? '🔬' : (r.strategy === 'jev' ? '⚡' : '🎯'));
             const stratHuman = humanizeStrategyShort(r.strategy, isEn);
             desc = `${stratHuman} · ${stageHuman}${r.project ? ' · ' + r.project : ''}${r.detail ? ' (' + r.detail + ')' : ''}`;
@@ -16207,6 +16341,7 @@ function renderUsageDashboard(summary, balance) {
     container.innerHTML = `
         ${headerHtml}
         ${budgetBannerHtml}
+        ${ideMcpBannerHtml}
         ${kpiHtml}
         <div class="usage-panel">
             <h3 class="usage-panel-title">
@@ -16296,6 +16431,1088 @@ function renderUsageDashboard(summary, balance) {
     }
 }
 
+// ============================================================
+// MODAL "CONECTAR SUA IDE (MCP)" — VS Code, Visual Studio, Claude, Cursor, Windsurf
+// ============================================================
+let ideMcpModalState = {
+    mode: 'mcp', // 'mcp' | 'acp'
+    data: null,
+    acpData: null,
+    selectedProject: '',
+    selectedIdeId: 'vscode-copilot',
+    selectedAcpId: 'zed-acp',
+    activeTab: 'steps', // 'steps' | 'json' | 'tracking'
+    openDropdown: null, // null | 'project' | 'ide'
+    feedback: null,
+    saving: false
+};
+
+function closeIdeMcpModal() {
+    ideMcpModalState.openDropdown = null;
+    const el = document.getElementById('ideMcpConnectModal');
+    if (el) el.remove();
+}
+
+function toggleIdeMcpDropdown(which, ev) {
+    if (ev) ev.stopPropagation();
+    ideMcpModalState.openDropdown = ideMcpModalState.openDropdown === which ? null : which;
+    ['project', 'ide'].forEach((key) => {
+        const wrap = document.getElementById(key === 'project' ? 'ideMcpProjectWrap' : 'ideMcpSelectWrap');
+        if (!wrap) return;
+        const isOpen = ideMcpModalState.openDropdown === key;
+        wrap.classList.toggle('open', isOpen);
+        const btn = wrap.querySelector('.ide-mcp-select-trigger');
+        if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+}
+
+function closeIdeMcpDropdownIfOutside(ev) {
+    if (!ideMcpModalState.openDropdown) return;
+    const pWrap = document.getElementById('ideMcpProjectWrap');
+    const iWrap = document.getElementById('ideMcpSelectWrap');
+    if ((pWrap && pWrap.contains(ev.target)) || (iWrap && iWrap.contains(ev.target))) return;
+    ideMcpModalState.openDropdown = null;
+    [pWrap, iWrap].forEach((wrap) => {
+        if (!wrap) return;
+        wrap.classList.remove('open');
+        const btn = wrap.querySelector('.ide-mcp-select-trigger');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function setIdeMcpActiveTab(tabId) {
+    ideMcpModalState.activeTab = tabId;
+    ideMcpModalState.openDropdown = null;
+    if (ideMcpModalState.mode === 'acp') renderIdeAcpModalContent();
+    else renderIdeMcpModalContent();
+}
+
+async function setIdeMcpModalMode(mode) {
+    ideMcpModalState.mode = mode === 'acp' ? 'acp' : 'mcp';
+    ideMcpModalState.activeTab = 'steps';
+    ideMcpModalState.openDropdown = null;
+    ideMcpModalState.feedback = null;
+    await fetchAndRenderIdeMcpModal();
+}
+
+async function openIdeMcpConnectModal(preferredProject = '') {
+    closeIdeMcpModal();
+    ideMcpModalState.mode = 'mcp';
+    ideMcpModalState.feedback = null;
+    ideMcpModalState.saving = false;
+    ideMcpModalState.activeTab = 'steps';
+    ideMcpModalState.openDropdown = null;
+    if (preferredProject) ideMcpModalState.selectedProject = preferredProject;
+    else if (usageUiState.project && usageUiState.project !== 'all') ideMcpModalState.selectedProject = usageUiState.project;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'ideMcpConnectModal';
+    overlay.className = 'usage-help-overlay';
+    overlay.onclick = (e) => { if (e.target === overlay) closeIdeMcpModal(); };
+    overlay.innerHTML = `<div class="usage-help-dialog ide-mcp-dialog" id="ideMcpDialogInner"><div style="padding:36px;text-align:center;color:#94a3b8;">⏳ ${getActiveCockpitLang() === 'en' ? 'Loading IDE integration options...' : 'Carregando opções de integração com sua IDE...'}</div></div>`;
+    document.body.appendChild(overlay);
+
+    await fetchAndRenderIdeMcpModal();
+}
+
+async function fetchAndRenderIdeMcpModal() {
+    const inner = document.getElementById('ideMcpDialogInner');
+    if (!inner) return;
+    const isEn = getActiveCockpitLang() === 'en';
+    try {
+        const qs = ideMcpModalState.selectedProject
+            ? `?project=${encodeURIComponent(ideMcpModalState.selectedProject)}`
+            : '';
+        if (ideMcpModalState.mode === 'acp') {
+            const res = await fetch(`/api/ide/acp/status${qs}`, { cache: 'no-store' });
+            const data = await res.json();
+            if (!data.success) throw new Error(data.error || 'Failed to load ACP status');
+            ideMcpModalState.acpData = data;
+            ideMcpModalState.selectedProject = data.activeProject || '';
+            if (!data.presets || !data.presets[ideMcpModalState.selectedAcpId]) {
+                ideMcpModalState.selectedAcpId = 'zed-acp';
+            }
+            renderIdeAcpModalContent();
+            return;
+        }
+        const res = await fetch(`/api/ide/mcp/status${qs}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Failed to load MCP status');
+        ideMcpModalState.data = data;
+        ideMcpModalState.selectedProject = data.activeProject || '';
+        if (!data.presets || !data.presets[ideMcpModalState.selectedIdeId]) {
+            ideMcpModalState.selectedIdeId = 'vscode-copilot';
+        }
+        renderIdeMcpModalContent();
+    } catch (err) {
+        inner.innerHTML = `
+            <div class="usage-help-header">
+                <div>
+                    <h3 class="usage-help-title">${isEn ? 'Connect your IDE (MCP / ACP)' : 'Conectar sua IDE (MCP / ACP)'}</h3>
+                </div>
+                <button type="button" class="usage-help-close" onclick="closeIdeMcpModal()">✕</button>
+            </div>
+            <div class="ide-mcp-body">
+                <div class="ide-mcp-status-msg err">⚠️ ${escapeHtml(err.message)}</div>
+            </div>
+        `;
+    }
+}
+
+function getIdeMcpStepsForClient(ideId, fileRel, bridgeFile, isEn) {
+    const bf = escapeHtml(bridgeFile || 'AGENTS.md');
+    const fr = escapeHtml(fileRel || '.mcp.json');
+
+    if (ideId === 'vscode-copilot') {
+        return isEn ? [
+            { title: 'Configure in 1 click', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> (preserving other MCP servers) and activate automatic MCP rules in <code>${bf}</code>.` },
+            { title: 'Open VS Code in Agent Mode', desc: `Open your project folder in <strong>VS Code</strong> and switch <strong>GitHub Copilot Chat</strong> to <strong>Agent Mode</strong>.` },
+            { title: 'Code normally (zero commands)', desc: `Ask anything (e.g. <em>"create a signup form"</em>). On the first prompt, click <strong>"Always allow for this workspace"</strong>.` },
+            { title: 'Track live in AI Economy', desc: `Works even with this Cockpit closed — next time you open <strong>AI Economy</strong>, your IDE savings are already recorded.` }
+        ] : [
+            { title: 'Configure em 1 clique', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> (sem apagar outros servidores MCP) e ativar o gatilho automático em <code>${bf}</code>.` },
+            { title: 'Abra o VS Code em Agent Mode', desc: `Abra a pasta do projeto no <strong>VS Code</strong> e coloque o chat do <strong>GitHub Copilot</strong> no modo <strong>Agent</strong>.` },
+            { title: 'Programe normalmente', desc: `Peça qualquer tarefa (ex.: <em>"crie um formulário"</em>). Na 1ª vez, clique em <strong>"Sempre permitir neste workspace"</strong>.` },
+            { title: 'Acompanhe na Economia de IA', desc: `Funciona <strong>mesmo com o Cockpit fechado</strong>. Ao voltar ao painel, suas consultas e economias já estarão lá.` }
+        ];
+    }
+    if (ideId === 'visual-studio') {
+        return isEn ? [
+            { title: 'Generate .mcp.json', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> at your solution root and update <code>${bf}</code>.` },
+            { title: 'Open in Visual Studio Pro', desc: `Open the solution in <strong>Visual Studio 2022 (17.14+)</strong> and switch Copilot Chat to <strong>Agent Mode</strong>.` },
+            { title: 'Verify tools icon', desc: `Click the <strong>Tools</strong> icon in Copilot Chat to confirm <code>ai-second-brain</code> is checked.` },
+            { title: 'Code with surgical context', desc: `Copilot will consult your project contracts automatically and log savings locally.` }
+        ] : [
+            { title: 'Gere o .mcp.json', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> na raiz da solução e atualizar <code>${bf}</code>.` },
+            { title: 'Abra no Visual Studio Pro', desc: `Abra a solução no <strong>Visual Studio 2022 (17.14+)</strong> e coloque o Copilot Chat no modo <strong>Agent</strong>.` },
+            { title: 'Confirme no ícone Tools', desc: `Clique no ícone de ferramentas (<strong>Tools</strong>) do Copilot Chat e confirme <code>ai-second-brain</code> marcado.` },
+            { title: 'Programe no piloto automático', desc: `O Copilot consultará os contratos do projeto sozinho e registrará a economia localmente.` }
+        ];
+    }
+    if (ideId === 'claude-code') {
+        return isEn ? [
+            { title: 'Save project MCP config', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> and activate automatic MCP rules in <code>${bf}</code>.` },
+            { title: 'Open Claude Code or Desktop', desc: `Run <strong>Claude Code</strong> in the project folder (or copy the JSON tab into Claude Desktop's config).` },
+            { title: 'Approve once', desc: `Approve <code>ai-second-brain</code> on first run so Claude can query contracts silently.` },
+            { title: 'Zero-friction tracking', desc: `Every context lookup, research reuse, and JEV check is logged automatically.` }
+        ] : [
+            { title: 'Grave a config MCP', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> e ativar o gatilho automático em <code>${bf}</code>.` },
+            { title: 'Abra Claude Code ou Desktop', desc: `Inicie o <strong>Claude Code</strong> na pasta do projeto (ou copie a aba <strong>Arquivo JSON</strong> para o Claude Desktop).` },
+            { title: 'Aprove uma única vez', desc: `Autorize o servidor <code>ai-second-brain</code> na primeira execução.` },
+            { title: 'Telemetria automática', desc: `Consultas de contexto, pesquisas do Lab e decisões JEV passam a aparecer no painel automaticamente.` }
+        ];
+    }
+    if (ideId === 'antigravity') {
+        return isEn ? [
+            { title: 'Save MCP & GEMINI.md', desc: `Click <strong>"Configure automatically"</strong> below to register <code>ai-second-brain</code> in <code>${fr}</code> (preserving other MCP servers) and update <code>${bf}</code>.` },
+            { title: 'Refresh MCP in Antigravity', desc: `In <strong>Google Antigravity</strong>, open <strong>Additional Options (...) → MCP Servers</strong> and click <strong>Refresh</strong> (or reload window) to confirm <code>ai-second-brain</code> with 5 tools.` },
+            { title: 'Code naturally', desc: `Antigravity reads <code>${bf}</code> and calls <code>get_project_context</code> automatically before writing code.` },
+            { title: '100% local telemetry', desc: `Every lookup and estimated savings appears in <strong>AI Economy</strong> with zero prompts stored.` }
+        ] : [
+            { title: 'Grave o MCP e o GEMINI.md', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para registrar <code>ai-second-brain</code> em <code>${fr}</code> (sem apagar outros servidores MCP) e atualizar <code>${bf}</code>.` },
+            { title: 'Ative no Antigravity IDE', desc: `No <strong>Google Antigravity</strong>, abra <strong>Opções Adicionais (...) → MCP Servers</strong> e clique em <strong>Refresh</strong> (ou recarregue a janela) para confirmar <code>ai-second-brain</code> com 5 tools.` },
+            { title: 'Programe naturalmente', desc: `O Antigravity lê <code>${bf}</code> e chama <code>get_project_context</code> automaticamente antes de alterar código.` },
+            { title: 'Telemetria 100% local', desc: `Cada consulta e economia aparece no painel <strong>Economia de IA</strong> sem gravar prompts ou código.` }
+        ];
+    }
+    if (ideId === 'cursor') {
+        return isEn ? [
+            { title: 'Generate .cursor/mcp.json', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> and activate automatic MCP rules in <code>${bf}</code>.` },
+            { title: 'Enable in Cursor Settings', desc: `Open <strong>Settings → MCP</strong> in Cursor and toggle <code>ai-second-brain</code> on if prompted.` },
+            { title: 'Use Agent Mode normally', desc: `Ask Cursor Agent to build or refactor features — no extra slash commands required.` },
+            { title: 'Monitor savings locally', desc: `Check the <strong>AI Economy</strong> dashboard anytime to see context saved.` }
+        ] : [
+            { title: 'Gere o .cursor/mcp.json', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> e ativar o gatilho automático em <code>${bf}</code>.` },
+            { title: 'Ative nas Configurações', desc: `No <strong>Cursor</strong>, abra <strong>Settings → MCP</strong> e ative <code>ai-second-brain</code> se solicitado.` },
+            { title: 'Use o modo Agent normalmente', desc: `Peça features ou correções sem precisar lembrar de nenhum comando especial.` },
+            { title: 'Acompanhe no painel', desc: `Consulte o painel <strong>Economia de IA</strong> sempre que quiser ver o contexto economizado.` }
+        ];
+    }
+    if (ideId === 'windsurf') {
+        return isEn ? [
+            { title: 'Save MCP & .windsurfrules', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> and activate automatic MCP rules in <code>${bf}</code>.` },
+            { title: 'Enable in Windsurf Cascade', desc: `Add or enable <code>ai-second-brain</code> in <strong>Windsurf MCP settings</strong> (copy from the <strong>JSON</strong> tab if needed).` },
+            { title: 'Code with Cascade', desc: `Cascade reads <code>${bf}</code> and fetches surgical context automatically before editing.` },
+            { title: '100% local telemetry', desc: `All context savings are recorded locally even when this Cockpit is closed.` }
+        ] : [
+            { title: 'Grave o MCP e .windsurfrules', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> e ativar o gatilho automático em <code>${bf}</code>.` },
+            { title: 'Ative no Windsurf (Cascade)', desc: `Habilite <code>ai-second-brain</code> nas configurações MCP do <strong>Windsurf</strong> (ou copie da aba <strong>Arquivo JSON</strong>).` },
+            { title: 'Programe com o Cascade', desc: `O Cascade lê <code>${bf}</code> e busca o contexto cirúrgico sozinho antes de editar arquivos.` },
+            { title: 'Telemetria 100% local', desc: `Toda economia de contexto fica registrada localmente mesmo com o Cockpit fechado.` }
+        ];
+    }
+    if (ideId === 'cline') {
+        return isEn ? [
+            { title: 'Save MCP & .clinerules', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> and activate automatic MCP rules in <code>${bf}</code>.` },
+            { title: 'Connect in Cline / Roo Code', desc: `Open <strong>MCP Servers</strong> in Cline or Roo Code and enable <code>ai-second-brain</code> (or paste from the <strong>JSON</strong> tab).` },
+            { title: 'Code naturally', desc: `Cline / Roo reads <code>${bf}</code> and queries <code>get_project_context</code> automatically.` },
+            { title: '100% local telemetry', desc: `All metrics stay on your machine with zero prompts or source code stored.` }
+        ] : [
+            { title: 'Grave o MCP e .clinerules', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> e ativar o gatilho automático em <code>${bf}</code>.` },
+            { title: 'Ative no Cline / Roo', desc: `Abra <strong>MCP Servers</strong> no Cline ou Roo Code e habilite <code>ai-second-brain</code> (ou cole da aba <strong>Arquivo JSON</strong>).` },
+            { title: 'Programe naturalmente', desc: `O Cline / Roo lê <code>${bf}</code> e consulta <code>get_project_context</code> automaticamente.` },
+            { title: 'Telemetria 100% local', desc: `Tudo fica na sua máquina, sem gravar prompts ou código-fonte.` }
+        ];
+    }
+    return isEn ? [
+        { title: 'Write MCP & AGENTS.md', desc: `Click <strong>"Configure automatically"</strong> below to create or safely merge <code>${fr}</code> and activate automatic MCP rules in <code>${bf}</code>.` },
+        { title: 'Connect your AI agent', desc: `Enable <code>ai-second-brain</code> in any MCP-compatible IDE or agent (copy from the <strong>JSON</strong> tab if needed).` },
+        { title: 'Code naturally', desc: `Your agent reads <code>${bf}</code> and calls <code>get_project_context</code> automatically before modifying code.` },
+        { title: '100% local telemetry', desc: `All metrics stay on your machine with zero prompts or source code stored.` }
+    ] : [
+        { title: 'Grave o MCP e AGENTS.md', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para criar ou mesclar com segurança <code>${fr}</code> e ativar o gatilho automático em <code>${bf}</code>.` },
+        { title: 'Ative no seu agente de IA', desc: `Habilite <code>ai-second-brain</code> em qualquer IDE ou agente compatível com MCP (ou copie da aba <strong>Arquivo JSON</strong>).` },
+        { title: 'Programe naturalmente', desc: `Seu agente lê <code>${bf}</code> e consulta <code>get_project_context</code> automaticamente antes de alterar código.` },
+        { title: 'Telemetria 100% local', desc: `Tudo fica na sua máquina, sem gravar prompts ou código-fonte.` }
+    ];
+}
+
+function renderIdeMcpModalContent() {
+    const inner = document.getElementById('ideMcpDialogInner');
+    if (!inner || !ideMcpModalState.data) return;
+
+    const isEn = getActiveCockpitLang() === 'en';
+    const d = ideMcpModalState.data;
+    const projects = d.projects || [];
+    const presets = d.presets || {};
+    const presetList = Object.values(presets);
+    const activePreset = presets[ideMcpModalState.selectedIdeId] || presetList[0];
+    const configuredInfo = (d.configuredFiles || {})[activePreset?.id] || { configured: false, file: activePreset?.file || '.mcp.json' };
+    const jsonPreview = activePreset ? JSON.stringify(activePreset.config, null, 2) : '{}';
+    const steps = activePreset ? getIdeMcpStepsForClient(activePreset.id, activePreset.file, activePreset.bridgeFile, isEn) : [];
+    const tel = d.telemetry || {};
+    const tab = ideMcpModalState.activeTab || 'steps';
+
+    const projectOptionsHtml = projects.map(p => {
+        const isSel = p === ideMcpModalState.selectedProject;
+        return `
+            <button type="button" class="ide-mcp-select-option ${isSel ? 'active' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" onclick="changeIdeMcpProject('${escapeHtml(p)}')">
+                <span class="ide-mcp-select-trigger-main">
+                    <span class="ide-mcp-select-text">
+                        <span class="ide-mcp-select-name">${escapeHtml(p)}</span>
+                    </span>
+                </span>
+                <span class="ide-mcp-select-right">
+                    ${isSel ? `<span style="color:#38bdf8;font-weight:700;">●</span>` : ''}
+                </span>
+            </button>
+        `;
+    }).join('');
+
+    const ideOptionsHtml = presetList.map(p => {
+        const isSel = p.id === activePreset?.id;
+        const isCfg = Boolean((d.configuredFiles || {})[p.id]?.configured);
+        return `
+            <button type="button" class="ide-mcp-select-option ${isSel ? 'active' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" onclick="selectIdeMcpPreset('${escapeHtml(p.id)}')">
+                <span class="ide-mcp-select-trigger-main">
+                    <span class="ide-mcp-select-text">
+                        <span class="ide-mcp-select-name">${escapeHtml(p.name)}</span>
+                        <span class="ide-mcp-select-sub">${escapeHtml(p.file)}${p.bridgeFile ? ` · ${escapeHtml(p.bridgeFile)}` : ''}</span>
+                    </span>
+                </span>
+                <span class="ide-mcp-select-right">
+                    ${isCfg ? `<span class="ide-mcp-configured-tag">✓ ${p.isGlobal ? (isEn ? 'Ready (Global)' : 'Configurado (Global)') : (isEn ? 'Ready' : 'Configurado')}</span>` : ''}
+                    ${isSel ? `<span style="color:#38bdf8;font-weight:700;">●</span>` : ''}
+                </span>
+            </button>
+        `;
+    }).join('');
+
+    const feedbackHtml = ideMcpModalState.feedback ? `
+        <div class="ide-mcp-status-msg ${ideMcpModalState.feedback.ok ? 'ok' : 'err'}">
+            ${ideMcpModalState.feedback.html}
+        </div>
+    ` : '';
+
+    let tabPanelHtml = '';
+    if (tab === 'json') {
+        tabPanelHtml = `
+            <div class="ide-mcp-code-wrap">
+                <div class="ide-mcp-code-header">
+                    <span class="ide-mcp-code-meta">
+                        <span>📄 ${escapeHtml(activePreset?.file || '.mcp.json')}</span>
+                        <span class="usage-badge info">${isEn ? 'Safe merge' : 'Mesclagem segura'}</span>
+                    </span>
+                    <button type="button" class="usage-btn" onclick="copyIdeMcpJson()">📋 ${isEn ? 'Copy JSON' : 'Copiar JSON'}</button>
+                </div>
+                <pre class="ide-mcp-code" id="ideMcpJsonPreview">${escapeHtml(jsonPreview)}</pre>
+            </div>
+        `;
+    } else if (tab === 'tracking') {
+        tabPanelHtml = `
+            <div class="ide-mcp-track-grid">
+                <div class="ide-mcp-track-card positive">
+                    <div class="ide-mcp-track-title">✅ ${isEn ? 'Tracked automatically (all IDEs via MCP)' : 'Contabilizado automaticamente (todas as IDEs via MCP)'}</div>
+                    ${isEn
+                        ? 'Every time your IDE fetches surgical context (<code>get_project_context</code>), searches the Brain, reuses Research Lab studies, or checks the JEV Decision Gate, the call and estimated tokens saved are logged locally — even when this Cockpit is closed.'
+                        : 'Toda vez que sua IDE busca contexto cirúrgico (<code>get_project_context</code>), pesquisa no Cérebro, reaproveita estudos do Research Lab ou consulta o AI Decision Gate (JEV), a chamada e os tokens economizados são registrados localmente — mesmo com este Cockpit fechado.'}
+                </div>
+                <div class="ide-mcp-track-card info">
+                    <div class="ide-mcp-track-title">ℹ️ ${isEn ? 'Transparency about GitHub Copilot & Cursor' : 'Transparência sobre GitHub Copilot & Cursor'}</div>
+                    ${isEn
+                        ? 'Closed-account IDEs do not expose raw code-generation tokens (e.g. asking for a standalone form without reading project docs). Those tokens stay private inside Microsoft/Cursor; here we measure only what AI Second Brain genuinely delivered and saved.'
+                        : 'IDEs de conta fechada não expõem os tokens brutos de geração de código (ex.: pedir um formulário isolado sem consultar os documentos do projeto). Aqui mostramos com honestidade apenas o que o AI Second Brain realmente entregou e economizou.'}
+                </div>
+            </div>
+        `;
+    } else {
+        tabPanelHtml = `
+            <div class="ide-mcp-steps-box">
+                <div class="ide-mcp-code-header">
+                    <span class="ide-mcp-code-meta">
+                        <span>🧭 ${isEn ? 'Quick Guide' : 'Guia rápido'} · ${escapeHtml(activePreset?.name || '')}</span>
+                    </span>
+                    <span class="usage-badge info">${steps.length} ${isEn ? 'steps' : 'passos'}</span>
+                </div>
+                <div class="ide-mcp-stepper-grid">
+                    ${steps.map((s, idx) => `
+                        <div class="ide-mcp-step-card">
+                            <div class="ide-mcp-step-badge">${idx + 1}</div>
+                            <div>
+                                <div class="ide-mcp-step-card-title">${escapeHtml(s.title)}</div>
+                                <div class="ide-mcp-step-card-desc">${s.desc}</div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    const expectedClientName = activePreset?.config?.[activePreset?.rootKey]?.['ai-second-brain']?.env?.BRAIN_IDE_CLIENT || '';
+    const matchedClientRow = (tel.clients || []).find(c =>
+        expectedClientName && String(c.name || '').toLowerCase() === expectedClientName.toLowerCase()
+    );
+    const isExactPairConnected = Boolean(configuredInfo.configured && matchedClientRow && matchedClientRow.calls > 0);
+    const exactPairCalls = matchedClientRow ? matchedClientRow.calls : 0;
+
+    const liveLabel = isExactPairConnected
+        ? (isEn ? `IDE Connected · ${exactPairCalls} ${exactPairCalls === 1 ? 'query' : 'queries'}` : `IDE Conectada · ${exactPairCalls} ${exactPairCalls === 1 ? 'consulta' : 'consultas'}`)
+        : (isEn ? 'Waiting for 1st connection' : 'Aguardando 1ª conexão');
+
+    inner.onclick = closeIdeMcpDropdownIfOutside;
+    inner.innerHTML = `
+        <div class="usage-help-header">
+            <div>
+                <div class="usage-help-kicker">${isEn ? 'LOCAL MCP · ZERO DEPENDENCIES' : 'MCP LOCAL · ZERO DEPENDÊNCIAS'}</div>
+                <h3 class="usage-help-title">${isEn ? 'Connect your IDE to AI Second Brain' : 'Conectar sua IDE ao AI Second Brain'}</h3>
+                <p class="usage-help-subtitle">
+                    ${isEn
+                        ? 'Connect once and code normally — your IDE queries the Brain automatically.'
+                        : 'Conecte uma única vez e programe normalmente — sua IDE consulta o Cérebro sozinha.'}
+                </p>
+            </div>
+            <div class="ide-mcp-header-right">
+                <span class="ide-mcp-live-pill ${isExactPairConnected ? 'connected' : ''}">
+                    <span class="ide-mcp-live-dot"></span>
+                    ${escapeHtml(liveLabel)}
+                </span>
+                <button type="button" class="usage-help-close" onclick="closeIdeMcpModal()" aria-label="Close">✕</button>
+            </div>
+        </div>
+
+        <div class="ide-mcp-body">
+            <div class="ide-mcp-mode-bar" role="tablist" aria-label="${isEn ? 'Integration protocol' : 'Protocolo de integração'}">
+                <button type="button" class="ide-mcp-mode-btn active" onclick="setIdeMcpModalMode('mcp')">
+                    <span>MCP · ${isEn ? 'Context & Savings' : 'Contexto & Economia'}</span>
+                    <span class="ide-mcp-mode-tag">${isEn ? 'All IDEs' : 'Todas as IDEs'}</span>
+                </button>
+                <button type="button" class="ide-mcp-mode-btn" onclick="setIdeMcpModalMode('acp')">
+                    <span>ACP · ${isEn ? 'Real Coding Tokens' : 'Consumo Real de Código'}</span>
+                    <span class="ide-mcp-mode-tag">Claude / Gemini / Zed</span>
+                </button>
+            </div>
+
+            <div class="ide-mcp-top-grid">
+                <div>
+                    <div class="ide-mcp-step-label"><span class="ide-mcp-step-num">1</span> ${isEn ? 'Project' : 'Projeto'}</div>
+                    <div class="ide-mcp-select-wrap ${ideMcpModalState.openDropdown === 'project' ? 'open' : ''}" id="ideMcpProjectWrap">
+                        <button type="button" class="ide-mcp-select-trigger" aria-haspopup="listbox" aria-expanded="${ideMcpModalState.openDropdown === 'project' ? 'true' : 'false'}" onclick="toggleIdeMcpDropdown('project', event)" ${projects.length === 0 ? 'disabled' : ''}>
+                            <span class="ide-mcp-select-trigger-main">
+                                <span class="ide-mcp-select-text">
+                                    <span class="ide-mcp-select-name">${escapeHtml(ideMcpModalState.selectedProject || (isEn ? 'No project created yet' : 'Nenhum projeto criado ainda'))}</span>
+                                    <span class="ide-mcp-select-sub" title="${escapeHtml(d.projectRealPath || '')}">${escapeHtml(d.projectRealPath || (isEn ? 'Create a project first' : 'Crie um projeto primeiro'))}</span>
+                                </span>
+                            </span>
+                            <span class="ide-mcp-select-right">
+                                <span class="ide-mcp-select-chevron" aria-hidden="true">▼</span>
+                            </span>
+                        </button>
+                        <div class="ide-mcp-select-menu" role="listbox" aria-label="${isEn ? 'Project' : 'Projeto'}">
+                            ${projectOptionsHtml}
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="ide-mcp-step-label"><span class="ide-mcp-step-num">2</span> ${isEn ? 'IDE or AI Assistant' : 'IDE ou Assistente de IA'}</div>
+                    <div class="ide-mcp-select-wrap ${ideMcpModalState.openDropdown === 'ide' ? 'open' : ''}" id="ideMcpSelectWrap">
+                        <button type="button" class="ide-mcp-select-trigger" aria-haspopup="listbox" aria-expanded="${ideMcpModalState.openDropdown === 'ide' ? 'true' : 'false'}" onclick="toggleIdeMcpDropdown('ide', event)">
+                            <span class="ide-mcp-select-trigger-main">
+                                <span class="ide-mcp-select-text">
+                                    <span class="ide-mcp-select-name">${escapeHtml(activePreset?.name || '')}</span>
+                                    <span class="ide-mcp-select-sub">${escapeHtml(activePreset?.file || '')}${activePreset?.bridgeFile ? ` · ${escapeHtml(activePreset.bridgeFile)}` : ''}</span>
+                                </span>
+                            </span>
+                            <span class="ide-mcp-select-right">
+                                ${configuredInfo.configured ? `<span class="ide-mcp-configured-tag">✓ ${activePreset?.isGlobal ? (isEn ? 'Ready (Global)' : 'Configurado (Global)') : (isEn ? 'Ready' : 'Configurado')}</span>` : ''}
+                                <span class="ide-mcp-select-chevron" aria-hidden="true">▼</span>
+                            </span>
+                        </button>
+                        <div class="ide-mcp-select-menu" role="listbox" aria-label="${isEn ? 'IDE or AI Assistant' : 'IDE ou Assistente de IA'}">
+                            ${ideOptionsHtml}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            ${feedbackHtml}
+
+            <div class="ide-mcp-tabs-shell">
+                <div class="ide-mcp-tabs-bar" role="tablist" aria-label="${isEn ? 'IDE setup details' : 'Detalhes da configuração'}">
+                    <button type="button" role="tab" aria-selected="${tab === 'steps' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'steps' ? 'active' : ''}" onclick="setIdeMcpActiveTab('steps')">
+                        🧭 ${isEn ? 'Step by step' : 'Passo a passo'}
+                    </button>
+                    <button type="button" role="tab" aria-selected="${tab === 'json' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'json' ? 'active' : ''}" onclick="setIdeMcpActiveTab('json')">
+                        📄 ${isEn ? 'JSON File' : 'Arquivo JSON'}
+                    </button>
+                    <button type="button" role="tab" aria-selected="${tab === 'tracking' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'tracking' ? 'active' : ''}" onclick="setIdeMcpActiveTab('tracking')">
+                        💡 ${isEn ? 'What gets tracked?' : 'O que é contabilizado?'}
+                    </button>
+                </div>
+                <div class="ide-mcp-tab-panel" role="tabpanel">
+                    ${tabPanelHtml}
+                </div>
+            </div>
+        </div>
+
+        <div class="ide-mcp-footer">
+            <div class="ide-mcp-footer-meta">
+                <span>🔒 ${isEn ? '100% local · Zero prompts or source code stored · Works even with Cockpit closed' : '100% local · Nenhum prompt ou código-fonte é gravado · Funciona mesmo com o Cockpit fechado'}</span>
+            </div>
+            <div class="ide-mcp-footer-actions">
+                ${configuredInfo.configured ? `
+                    <button type="button" class="ide-mcp-danger-btn" onclick="removeIdeMcpConfigNow()" ${ideMcpModalState.saving ? 'disabled' : ''}>
+                        🗑️ ${isEn ? 'Remove MCP' : 'Remover MCP'}
+                    </button>
+                ` : ''}
+                <button type="button" class="ide-mcp-primary-btn emerald ${configuredInfo.configured ? 'configured' : ''}" onclick="applyIdeMcpConfigNow()" ${(!ideMcpModalState.selectedProject || ideMcpModalState.saving) ? 'disabled' : ''}>
+                    ${ideMcpModalState.saving
+                        ? (isEn ? '⏳ Saving...' : '⏳ Gravando...')
+                        : (configuredInfo.configured
+                            ? (isEn ? '✓ Update configuration' : '✓ Atualizar configuração')
+                            : (isEn ? '⚡ Configure automatically' : '⚡ Configurar automaticamente'))}
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+async function selectIdeMcpPreset(ideId) {
+    ideMcpModalState.selectedIdeId = ideId;
+    ideMcpModalState.openDropdown = null;
+    ideMcpModalState.feedback = null;
+    await fetchAndRenderIdeMcpModal();
+}
+
+async function selectIdeAcpPreset(acpId) {
+    ideMcpModalState.selectedAcpId = acpId;
+    ideMcpModalState.openDropdown = null;
+    ideMcpModalState.feedback = null;
+    await fetchAndRenderIdeMcpModal();
+}
+
+function openAcpLearnMoreModal() {
+    const isEn = getActiveCockpitLang() === 'en';
+    const items = isEn ? [
+        { icon: '🔌', title: 'What is ACP (Agent Client Protocol)?', tag: 'Open Standard', tagTone: 'info', desc: 'ACP is the open standard connecting **Code Editors** (Zed, JetBrains, Neovim) to **AI Coding Agents** (Claude Code, Gemini CLI, Codex CLI) over local `stdio`.' },
+        { icon: '🧭', title: 'Why does ACP NOT create a file in your project folder?', tag: 'Global Editor Config', tagTone: 'info', desc: 'Unlike MCP (which configures per-project `.vscode/mcp.json`), ACP agents live in your **editor\'s global settings** (Zed `settings.json` or `~/.jetbrains/acp.json`). **You only configure once for all projects** — no project name is hardcoded, because the proxy auto-detects the open project from its workspace folder (`cwd`).' },
+        { icon: '⚡', title: 'What do I do after configuring?', tag: 'Daily Usage', tagTone: 'ok', desc: 'Open your editor\'s AI chat panel and choose **`Claude Code (AI Second Brain)`** or **`Gemini CLI (AI Second Brain)`** from the agent list. Code normally — every prompt\'s real tokens and USD cost appear live in **AI Economy**.' },
+        { icon: '🆚', title: 'MCP vs. ACP — which one should I use?', tag: 'Complementary', tagTone: 'warn', desc: 'Use **MCP** in all IDEs (including GitHub Copilot in VS Code / Visual Studio Pro) for surgical context and savings. Add **ACP** if you code with Zed, JetBrains, Claude Code, Gemini CLI, or Codex CLI to also measure raw coding spend.' },
+        { icon: '🔒', title: 'Safe merge & 100% local privacy', tag: 'Zero Prompts', tagTone: 'ok', desc: 'Auto-configuration creates a `.ai-second-brain.bak` backup before merging and **never** records prompts or source code — only numeric token and cost deltas.' }
+    ] : [
+        { icon: '🔌', title: 'O que é ACP (Agent Client Protocol)?', tag: 'Padrão Aberto', tagTone: 'info', desc: 'É o protocolo aberto que conecta **Editores de Código** (Zed, JetBrains, Neovim) a **Agentes de IA** (Claude Code, Gemini CLI, Codex CLI) localmente via `stdio`.' },
+        { icon: '🧭', title: 'Por que o ACP não cria arquivo na pasta do projeto?', tag: 'Config Global', tagTone: 'info', desc: 'Diferente do MCP (que grava `.vscode/mcp.json` no projeto), no ACP os agentes ficam nas **configurações globais do editor** (`settings.json` do Zed ou `~/.jetbrains/acp.json`). **Você configura 1 única vez para todos os projetos** — nenhum nome de projeto fica fixo no arquivo, pois o proxy detecta automaticamente o projeto aberto pela pasta (`cwd`).' },
+        { icon: '⚡', title: 'O que faço depois de configurar?', tag: 'No dia a dia', tagTone: 'ok', desc: 'Abra o painel de chat de IA do seu editor e escolha **`Claude Code (AI Second Brain)`** ou **`Gemini CLI (AI Second Brain)`** na lista de agentes. Programe normalmente — tokens e custo reais de todo prompt aparecem ao vivo na **Economia de IA**.' },
+        { icon: '🆚', title: 'MCP vs. ACP — qual devo usar?', tag: 'Complementares', tagTone: 'warn', desc: 'Use **MCP** em todas as IDEs (inclusive GitHub Copilot no VS Code / Visual Studio Pro) para contexto cirúrgico e economia. Use **ACP** se você programa com Zed, JetBrains, Claude Code, Gemini CLI ou Codex CLI para medir também o gasto bruto de código.' },
+        { icon: '🔒', title: 'Mesclagem segura & privacidade 100% local', tag: 'Zero Prompts', tagTone: 'ok', desc: 'A configuração automática cria um backup `.ai-second-brain.bak` antes de mesclar e **nunca** grava prompts ou código-fonte — apenas deltas numéricos de tokens e custo.' }
+    ];
+
+    showUsageHelpDialog(
+        isEn ? 'First time with ACP? Complete Guide' : 'Primeira vez com ACP? Guia Completo',
+        items,
+        isEn ? 'Everything you need to connect Zed, JetBrains, Claude Code, Gemini CLI or Codex CLI in under 1 minute.' : 'Tudo o que você precisa para conectar Zed, JetBrains, Claude Code, Gemini CLI ou Codex CLI em menos de 1 minuto.'
+    );
+}
+
+function getIdeAcpStepsForPreset(preset, isEn) {
+    const id = preset?.id || '';
+    const fileLabel = escapeHtml(preset?.configFile || 'acp.json');
+
+    if (id === 'zed-acp') {
+        return isEn ? [
+            { title: 'Configure Zed once (Global)', desc: `Click <strong>"Configure automatically"</strong> below to merge <code>agent_servers</code> into <code>${fileLabel}</code> (with <code>.bak</code> backup). One setup works for <strong>all projects</strong> — the proxy auto-detects the open project from its folder.` },
+            { title: 'Select the agent in Zed', desc: `Open <strong>Zed</strong> → Agent Panel → choose <strong>"Claude Code (AI Second Brain)"</strong> or <strong>"Gemini CLI (AI Second Brain)"</strong>.` },
+            { title: 'Code normally (zero commands)', desc: `Ask anything — even a simple form without reading any <code>.md</code>. <code>brain-acp-proxy.js</code> captures official <code>usage_update</code> deltas silently.` },
+            { title: 'Track real spend live', desc: `Tokens and USD cost appear as <strong>Measured</strong> consumption in <strong>AI Economy</strong> — even when this Cockpit is closed.` }
+        ] : [
+            { title: 'Configure o Zed 1 vez (Global)', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para mesclar <code>agent_servers</code> em <code>${fileLabel}</code> (com backup <code>.bak</code>). Vale para <strong>todos os projetos</strong> — o proxy detecta o projeto pela pasta aberta.` },
+            { title: 'Escolha o agente no Zed', desc: `Abra o <strong>Zed</strong> → painel de Agente → selecione <strong>"Claude Code (AI Second Brain)"</strong> ou <strong>"Gemini CLI (AI Second Brain)"</strong>.` },
+            { title: 'Programe normalmente', desc: `Peça qualquer tarefa — até um formulário simples sem ler nenhum <code>.md</code>. O proxy escuta os eventos <code>usage_update</code> sem interferir nas respostas.` },
+            { title: 'Acompanhe o gasto real ao vivo', desc: `Tokens e custo em USD aparecem como consumo <strong>Medido</strong> na <strong>Economia de IA</strong> — mesmo com o Cockpit fechado.` }
+        ];
+    }
+    if (id === 'jetbrains-acp') {
+        return isEn ? [
+            { title: 'Configure JetBrains once (Global)', desc: `Click <strong>"Configure automatically"</strong> below to merge <code>agent_servers</code> into <code>${fileLabel}</code> (strict JSON + <code>.bak</code> backup). Works automatically for <strong>all projects</strong> via workspace folder detection.` },
+            { title: 'Select agent in IntelliJ / Rider', desc: `Open your JetBrains IDE → AI Assistant / ACP Agents → select <strong>"Claude Code (AI Second Brain)"</strong> or <strong>"Gemini CLI (AI Second Brain)"</strong>.` },
+            { title: 'Captures EVERY prompt', desc: `Listens passively to official ACP <code>usage_update</code> notifications for real tokens and cumulative USD cost.` },
+            { title: 'Live in AI Economy', desc: `Metrics stay 100% local in <code>.brain-telemetry/</code> with zero prompts or source code stored.` }
+        ] : [
+            { title: 'Configure o JetBrains 1 vez (Global)', desc: `Clique em <strong>"Configurar automaticamente"</strong> abaixo para mesclar <code>agent_servers</code> em <code>${fileLabel}</code> (JSON estrito + backup <code>.bak</code>). Vale para <strong>todos os projetos</strong> automaticamente pela pasta aberta.` },
+            { title: 'Selecione no IntelliJ / Rider', desc: `Abra sua IDE JetBrains → AI Assistant / ACP Agents → escolha <strong>"Claude Code (AI Second Brain)"</strong> ou <strong>"Gemini CLI (AI Second Brain)"</strong>.` },
+            { title: 'Captura TODO prompt de código', desc: `Escuta passivamente as notificações oficiais <code>usage_update</code> do ACP medindo tokens e custo reais.` },
+            { title: 'Ao vivo na Economia de IA', desc: `Tudo fica 100% local em <code>.brain-telemetry/</code> sem gravar prompts ou código-fonte.` }
+        ];
+    }
+    return isEn ? [
+        { title: 'Copy the ACP JSON or CLI command', desc: `Open the <strong>JSON / Command</strong> tab (or click <strong>"Copy ACP JSON"</strong> below). <em>Using Zed or JetBrains? Select them above for 1-click auto setup!</em>` },
+        { title: 'Paste into your ACP editor', desc: `Paste into your ACP-compatible editor or plugin (Neovim, VS Code ACP extension, or custom terminal client).` },
+        { title: 'Captures EVERY coding prompt', desc: `<code>brain-acp-proxy.js</code> wraps the agent transparently via <code>stdio</code> and listens passively to <code>usage_update</code>.` },
+        { title: 'Live in AI Economy', desc: `Deltas are saved locally to <code>.brain-telemetry/</code> as <strong>Measured</strong> consumption — even with this Cockpit closed.` }
+    ] : [
+        { title: 'Copie o JSON ou comando CLI', desc: `Abra a aba <strong>JSON / Comando</strong> (ou clique em <strong>"Copiar JSON ACP"</strong> abaixo). <em>Usa Zed ou JetBrains? Selecione-os acima para configurar em 1 clique!</em>` },
+        { title: 'Cole no seu editor ACP', desc: `Cole nas configurações do seu editor/plugin compatível com ACP (Neovim, extensão ACP no VS Code ou cliente CLI).` },
+        { title: 'Captura TODO prompt de código', desc: `O <code>brain-acp-proxy.js</code> envolve o agente via <code>stdio</code> sem alterar respostas e escuta passivamente <code>usage_update</code>.` },
+        { title: 'Ao vivo na Economia de IA', desc: `Os deltas são gravados localmente em <code>.brain-telemetry/</code> como consumo <strong>Medido</strong> — mesmo com o Cockpit fechado.` }
+    ];
+}
+
+function renderIdeAcpModalContent() {
+    const inner = document.getElementById('ideMcpDialogInner');
+    if (!inner || !ideMcpModalState.acpData) return;
+
+    const isEn = getActiveCockpitLang() === 'en';
+    const d = ideMcpModalState.acpData;
+    const projects = d.projects || [];
+    const presets = d.presets || {};
+    const presetList = Object.values(presets);
+    const activePreset = presets[ideMcpModalState.selectedAcpId] || presetList[0];
+    const configuredInfo = (d.configuredFiles || {})[activePreset?.id] || { configured: false, canAutoWrite: Boolean(activePreset?.canAutoWrite) };
+    const jsonPreview = activePreset
+        ? ((activePreset.supportsComments ? '// Configurado pelo AI Second Brain (Proxy ACP local — zero prompts gravados)\n' : '') + JSON.stringify(activePreset.config, null, 2))
+        : '{}';
+    const cmdLine = activePreset?.commandLine || '';
+    const tel = d.telemetry || {};
+    const tab = ideMcpModalState.activeTab || 'steps';
+
+    const projectOptionsHtml = projects.map(p => {
+        const isSel = p === ideMcpModalState.selectedProject;
+        return `
+            <button type="button" class="ide-mcp-select-option ${isSel ? 'active' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" onclick="changeIdeMcpProject('${escapeHtml(p)}')">
+                <span class="ide-mcp-select-trigger-main">
+                    <span class="ide-mcp-select-text">
+                        <span class="ide-mcp-select-name">${escapeHtml(p)}</span>
+                    </span>
+                </span>
+                <span class="ide-mcp-select-right">${isSel ? `<span style="color:#38bdf8;font-weight:700;">●</span>` : ''}</span>
+            </button>
+        `;
+    }).join('');
+
+    const acpOptionsHtml = presetList.map(p => {
+        const isSel = p.id === activePreset?.id;
+        const isCfg = Boolean((d.configuredFiles || {})[p.id]?.configured);
+        return `
+            <button type="button" class="ide-mcp-select-option ${isSel ? 'active' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" onclick="selectIdeAcpPreset('${escapeHtml(p.id)}')">
+                <span class="ide-mcp-select-trigger-main">
+                    <span class="ide-mcp-select-text">
+                        <span class="ide-mcp-select-name">${escapeHtml(p.name)}</span>
+                        <span class="ide-mcp-select-sub">${escapeHtml(p.configFile || '')}</span>
+                    </span>
+                </span>
+                <span class="ide-mcp-select-right">
+                    ${isCfg ? `<span class="ide-mcp-configured-tag">✓ ${p.isGlobal ? (isEn ? 'Ready (Global)' : 'Configurado (Global)') : (isEn ? 'Ready' : 'Configurado')}</span>` : ''}
+                    ${isSel ? `<span style="color:#38bdf8;font-weight:700;">●</span>` : ''}
+                </span>
+            </button>
+        `;
+    }).join('');
+
+    const acpSteps = getIdeAcpStepsForPreset(activePreset, isEn);
+
+    const feedbackHtml = ideMcpModalState.feedback ? `
+        <div class="ide-mcp-status-msg ${ideMcpModalState.feedback.ok ? 'ok' : 'err'}">
+            ${ideMcpModalState.feedback.html}
+        </div>
+    ` : '';
+
+    let tabPanelHtml = '';
+    if (tab === 'json') {
+        tabPanelHtml = `
+            <div class="ide-mcp-cli-box">
+                <div class="ide-mcp-code-header">
+                    <span class="ide-mcp-code-meta"><span>⌨️ ${isEn ? 'CLI Wrapper Command' : 'Comando Wrapper CLI'}</span></span>
+                    <button type="button" class="usage-btn" onclick="copyIdeAcpCommand()">📋 ${isEn ? 'Copy command' : 'Copiar comando'}</button>
+                </div>
+                <pre class="ide-mcp-cli-line" id="ideAcpCmdPreview">${escapeHtml(cmdLine)}</pre>
+            </div>
+            <div class="ide-mcp-code-wrap">
+                <div class="ide-mcp-code-header">
+                    <span class="ide-mcp-code-meta">
+                        <span>📄 ${escapeHtml(activePreset?.configFile || 'acp.json')}</span>
+                        <span class="usage-badge info">${activePreset?.supportsComments ? 'JSONC · Safe merge' : 'ACP stdio'}</span>
+                    </span>
+                    <button type="button" class="usage-btn" onclick="copyIdeMcpJson()">📋 ${isEn ? 'Copy JSON' : 'Copiar JSON'}</button>
+                </div>
+                <pre class="ide-mcp-code" id="ideMcpJsonPreview">${escapeHtml(jsonPreview)}</pre>
+            </div>
+        `;
+    } else if (tab === 'tracking') {
+        tabPanelHtml = `
+            <div class="ide-mcp-track-grid">
+                <div class="ide-mcp-track-card positive">
+                    <div class="ide-mcp-track-title">✅ ${isEn ? 'Measured real coding tokens & cost (ACP)' : 'Tokens e custo reais de codificação (ACP)'}</div>
+                    ${isEn
+                        ? 'Captures official ACP <code>session/update</code> (<code>usage_update</code>) deltas per session: exact tokens consumed in the context window and cumulative USD cost across every coding prompt — even when no <code>.md</code> contract is queried.'
+                        : 'Captura os deltas oficiais de <code>session/update</code> (<code>usage_update</code>) por sessão: tokens exatos consumidos e custo acumulado em USD de todo prompt de codificação — mesmo quando nenhum contrato <code>.md</code> é consultado.'}
+                </div>
+                <div class="ide-mcp-track-card info">
+                    <div class="ide-mcp-track-title">ℹ️ ${isEn ? 'When to use MCP vs ACP?' : 'Quando usar MCP vs ACP?'}</div>
+                    ${isEn
+                        ? 'Use <strong>MCP</strong> in all IDEs (including GitHub Copilot in VS Code / Visual Studio Pro) for surgical context and savings. Add <strong>ACP</strong> when coding with open ACP agents (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains) to also track raw coding spend.'
+                        : 'Use <strong>MCP</strong> em todas as IDEs (inclusive GitHub Copilot no VS Code / Visual Studio Pro) para contexto cirúrgico e economia. Use <strong>ACP</strong> com agentes abertos compatíveis (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains) para medir também o gasto bruto de código.'}
+                </div>
+            </div>
+        `;
+    } else {
+        tabPanelHtml = `
+            <div class="ide-mcp-steps-box">
+                <div class="ide-mcp-code-header">
+                    <span class="ide-mcp-code-meta">
+                        <span>🧭 ${isEn ? 'Quick Guide' : 'Guia rápido'} · ${escapeHtml(activePreset?.name || '')}</span>
+                    </span>
+                    <div style="display:inline-flex;align-items:center;gap:8px;">
+                        <button type="button" class="ide-mcp-learn-btn" onclick="openAcpLearnMoreModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>${isEn ? 'First time with ACP? Learn more' : '1ª vez com ACP? Saber mais'}</button>
+                        <span class="usage-badge info">${acpSteps.length} ${isEn ? 'steps' : 'passos'}</span>
+                    </div>
+                </div>
+                <div class="ide-mcp-stepper-grid">
+                    ${acpSteps.map((s, idx) => `
+                        <div class="ide-mcp-step-card">
+                            <div class="ide-mcp-step-badge">${idx + 1}</div>
+                            <div>
+                                <div class="ide-mcp-step-card-title">${escapeHtml(s.title)}</div>
+                                <div class="ide-mcp-step-card-desc">${s.desc}</div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    const acpConnected = Boolean(tel.connected && tel.totalEvents > 0);
+    const liveLabel = acpConnected
+        ? (isEn ? `ACP Active · ${formatCompactTokens(tel.totalTokens)} tok` : `ACP Ativo · ${formatCompactTokens(tel.totalTokens)} tok`)
+        : (isEn ? 'Waiting for 1st ACP event' : 'Aguardando 1º evento ACP');
+
+    const footerActionsHtml = activePreset?.canAutoWrite ? `
+        ${configuredInfo.configured ? `
+            <button type="button" class="ide-mcp-danger-btn" onclick="removeIdeAcpConfigNow()" ${ideMcpModalState.saving ? 'disabled' : ''}>
+                🗑️ ${isEn ? 'Remove ACP' : 'Remover ACP'}
+            </button>
+        ` : ''}
+        <button type="button" class="ide-mcp-primary-btn emerald ${configuredInfo.configured ? 'configured' : ''}" onclick="applyIdeAcpConfigNow()" ${ideMcpModalState.saving ? 'disabled' : ''}>
+            ${ideMcpModalState.saving
+                ? (isEn ? '⏳ Saving...' : '⏳ Gravando...')
+                : (configuredInfo.configured
+                    ? (isEn ? '✓ Update configuration' : '✓ Atualizar configuração')
+                    : (isEn ? '⚡ Configure automatically' : '⚡ Configurar automaticamente'))}
+        </button>
+    ` : `
+        <button type="button" class="ide-mcp-primary-btn emerald" onclick="copyIdeAcpJsonDirect()">
+            📋 ${isEn ? 'Copy ACP JSON' : 'Copiar JSON ACP'}
+        </button>
+    `;
+
+    inner.onclick = closeIdeMcpDropdownIfOutside;
+    inner.innerHTML = `
+        <div class="usage-help-header">
+            <div>
+                <div class="usage-help-kicker">${isEn ? 'LOCAL ACP PROXY · ZERO DEPENDENCIES' : 'PROXY ACP LOCAL · ZERO DEPENDÊNCIAS'}</div>
+                <h3 class="usage-help-title">${isEn ? 'Connect your IDE to AI Second Brain' : 'Conectar sua IDE ao AI Second Brain'}</h3>
+                <p class="usage-help-subtitle">
+                    ${isEn
+                        ? 'Measure real coding tokens and cost from ACP-compatible agents (Zed, JetBrains, Claude Code, Gemini CLI, Codex CLI).'
+                        : 'Meça tokens e custo reais de codificação em agentes compatíveis com ACP (Zed, JetBrains, Claude Code, Gemini CLI, Codex CLI).'}
+                </p>
+            </div>
+            <div class="ide-mcp-header-right">
+                <span class="ide-mcp-live-pill ${acpConnected ? 'connected' : ''}">
+                    <span class="ide-mcp-live-dot"></span>
+                    ${escapeHtml(liveLabel)}
+                </span>
+                <button type="button" class="usage-help-close" onclick="closeIdeMcpModal()" aria-label="Close">✕</button>
+            </div>
+        </div>
+
+        <div class="ide-mcp-body">
+            <div class="ide-mcp-mode-bar" role="tablist" aria-label="${isEn ? 'Integration protocol' : 'Protocolo de integração'}">
+                <button type="button" class="ide-mcp-mode-btn" onclick="setIdeMcpModalMode('mcp')">
+                    <span>MCP · ${isEn ? 'Context & Savings' : 'Contexto & Economia'}</span>
+                    <span class="ide-mcp-mode-tag">${isEn ? 'All IDEs' : 'Todas as IDEs'}</span>
+                </button>
+                <button type="button" class="ide-mcp-mode-btn active" onclick="setIdeMcpModalMode('acp')">
+                    <span>ACP · ${isEn ? 'Real Coding Tokens' : 'Consumo Real de Código'}</span>
+                    <span class="ide-mcp-mode-tag">Zed / JetBrains / CLI</span>
+                </button>
+            </div>
+
+            <div class="ide-mcp-top-grid">
+                <div>
+                    <div class="ide-mcp-step-label"><span class="ide-mcp-step-num">1</span> ${isEn ? 'Project' : 'Projeto'}</div>
+                    <div class="ide-mcp-select-wrap ${ideMcpModalState.openDropdown === 'project' ? 'open' : ''}" id="ideMcpProjectWrap">
+                        <button type="button" class="ide-mcp-select-trigger" aria-haspopup="listbox" aria-expanded="${ideMcpModalState.openDropdown === 'project' ? 'true' : 'false'}" onclick="toggleIdeMcpDropdown('project', event)" ${projects.length === 0 ? 'disabled' : ''}>
+                            <span class="ide-mcp-select-trigger-main">
+                                <span class="ide-mcp-select-text">
+                                    <span class="ide-mcp-select-name">${escapeHtml(ideMcpModalState.selectedProject || (isEn ? 'No project created yet' : 'Nenhum projeto criado ainda'))}</span>
+                                    <span class="ide-mcp-select-sub" title="${escapeHtml(d.projectRealPath || '')}">${escapeHtml(d.projectRealPath || '')}</span>
+                                </span>
+                            </span>
+                            <span class="ide-mcp-select-right"><span class="ide-mcp-select-chevron" aria-hidden="true">▼</span></span>
+                        </button>
+                        <div class="ide-mcp-select-menu" role="listbox">${projectOptionsHtml}</div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="ide-mcp-step-label"><span class="ide-mcp-step-num">2</span> ${isEn ? 'ACP Editor or Agent' : 'Editor ou Agente ACP'}</div>
+                    <div class="ide-mcp-select-wrap ${ideMcpModalState.openDropdown === 'ide' ? 'open' : ''}" id="ideMcpSelectWrap">
+                        <button type="button" class="ide-mcp-select-trigger" aria-haspopup="listbox" aria-expanded="${ideMcpModalState.openDropdown === 'ide' ? 'true' : 'false'}" onclick="toggleIdeMcpDropdown('ide', event)">
+                            <span class="ide-mcp-select-trigger-main">
+                                <span class="ide-mcp-select-text">
+                                    <span class="ide-mcp-select-name">${escapeHtml(activePreset?.name || '')}</span>
+                                    <span class="ide-mcp-select-sub">${escapeHtml(activePreset?.configFile || '')}</span>
+                                </span>
+                            </span>
+                            <span class="ide-mcp-select-right">
+                                ${configuredInfo.configured ? `<span class="ide-mcp-configured-tag">✓ ${activePreset?.isGlobal ? (isEn ? 'Ready (Global)' : 'Configurado (Global)') : (isEn ? 'Ready' : 'Configurado')}</span>` : ''}
+                                <span class="ide-mcp-select-chevron" aria-hidden="true">▼</span>
+                            </span>
+                        </button>
+                        <div class="ide-mcp-select-menu" role="listbox">${acpOptionsHtml}</div>
+                    </div>
+                </div>
+            </div>
+
+            ${feedbackHtml}
+
+            <div class="ide-mcp-tabs-shell">
+                <div class="ide-mcp-tabs-bar" role="tablist">
+                    <button type="button" role="tab" aria-selected="${tab === 'steps' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'steps' ? 'active' : ''}" onclick="setIdeMcpActiveTab('steps')">
+                        🧭 ${isEn ? 'Step by step' : 'Passo a passo'}
+                    </button>
+                    <button type="button" role="tab" aria-selected="${tab === 'json' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'json' ? 'active' : ''}" onclick="setIdeMcpActiveTab('json')">
+                        📄 ${isEn ? 'JSON / Command' : 'JSON / Comando'}
+                    </button>
+                    <button type="button" role="tab" aria-selected="${tab === 'tracking' ? 'true' : 'false'}" class="ide-mcp-tab-btn ${tab === 'tracking' ? 'active' : ''}" onclick="setIdeMcpActiveTab('tracking')">
+                        💡 ${isEn ? 'What gets tracked?' : 'O que é contabilizado?'}
+                    </button>
+                </div>
+                <div class="ide-mcp-tab-panel" role="tabpanel">${tabPanelHtml}</div>
+            </div>
+        </div>
+
+        <div class="ide-mcp-footer">
+            <div class="ide-mcp-footer-meta">
+                <span>🔒 ${isEn ? '100% local · Zero prompts or source code stored · Works even with Cockpit closed' : '100% local · Nenhum prompt ou código-fonte é gravado · Funciona mesmo com o Cockpit fechado'}</span>
+            </div>
+            <div class="ide-mcp-footer-actions">
+                ${footerActionsHtml}
+            </div>
+        </div>
+    `;
+}
+
+async function applyIdeAcpConfigNow() {
+    const isEn = getActiveCockpitLang() === 'en';
+    if (ideMcpModalState.saving) return;
+    ideMcpModalState.saving = true;
+    ideMcpModalState.feedback = null;
+    renderIdeAcpModalContent();
+
+    try {
+        const res = await fetch('/api/ide/acp/configure', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: ideMcpModalState.selectedProject,
+                ideId: ideMcpModalState.selectedAcpId
+            })
+        });
+        const rawText = await res.text();
+        let result = null;
+        try { result = JSON.parse(rawText); } catch (_) {}
+        if (!res.ok || !result || !result.success) {
+            if (res.status === 404) {
+                throw new Error(isEn
+                    ? 'Route /api/ide/acp/configure not found (HTTP 404). Please restart the local AI Second Brain server.'
+                    : 'Rota /api/ide/acp/configure não encontrada (HTTP 404). Reinicie o servidor local do AI Second Brain.');
+            }
+            throw new Error((result && result.error) || `HTTP ${res.status}`);
+        }
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn
+                ? `✅ <strong>Done!</strong> Saved <code>${escapeHtml(result.file)}</code>${result.backupCreated ? ' (backup <code>.ai-second-brain.bak</code> created)' : ''}. Open your editor and select <strong>"Claude Code (AI Second Brain)"</strong> or <strong>"Gemini CLI (AI Second Brain)"</strong> in the chat!`
+                : `✅ <strong>Pronto!</strong> Arquivo <code>${escapeHtml(result.file)}</code> configurado${result.backupCreated ? ' (backup <code>.ai-second-brain.bak</code> criado)' : ''}. Agora abra o editor e selecione <strong>"Claude Code (AI Second Brain)"</strong> ou <strong>"Gemini CLI (AI Second Brain)"</strong> no chat!`
+        };
+        await fetchAndRenderIdeMcpModal();
+    } catch (err) {
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = { ok: false, html: `⚠️ ${escapeHtml(err.message)}` };
+        renderIdeAcpModalContent();
+    }
+}
+
+async function removeIdeAcpConfigNow() {
+    const isEn = getActiveCockpitLang() === 'en';
+    if (ideMcpModalState.saving || !ideMcpModalState.acpData) return;
+
+    const activePreset = (ideMcpModalState.acpData.presets || {})[ideMcpModalState.selectedAcpId];
+    const ideName = activePreset?.name || ideMcpModalState.selectedAcpId;
+    const fileLabel = activePreset?.configFile || 'acp.json';
+
+    const confirmed = await showBrainConfirm({
+        title: isEn ? 'Remove ACP proxy integration?' : 'Remover integração ACP?',
+        badge: isEn ? 'SAFE REMOVAL' : 'REMOÇÃO SEGURA',
+        icon: '🗑️',
+        danger: true,
+        confirmText: isEn ? 'Remove ACP' : 'Remover ACP',
+        cancelText: isEn ? 'Cancel' : 'Cancelar',
+        message: isEn
+            ? `This will remove only the <strong>AI Second Brain</strong> entries from <code>${escapeHtml(fileLabel)}</code> (${escapeHtml(ideName)}).<br><br>All your other editor settings, other ACP agents, and recorded AI Economy history will be preserved.`
+            : `Esta ação removerá apenas as entradas do <strong>AI Second Brain</strong> de <code>${escapeHtml(fileLabel)}</code> (${escapeHtml(ideName)}).<br><br>Todas as demais configurações do editor, outros agentes ACP e seu histórico de Economia de IA serão preservados.`
+    });
+
+    if (!confirmed) return;
+
+    ideMcpModalState.saving = true;
+    ideMcpModalState.feedback = null;
+    renderIdeAcpModalContent();
+
+    try {
+        const res = await fetch('/api/ide/acp/remove', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: ideMcpModalState.selectedProject,
+                ideId: ideMcpModalState.selectedAcpId
+            })
+        });
+        const rawText = await res.text();
+        let result = null;
+        try { result = JSON.parse(rawText); } catch (_) {}
+        if (!res.ok || !result || !result.success) {
+            if (res.status === 404) {
+                throw new Error(isEn
+                    ? 'Route /api/ide/acp/remove not found (HTTP 404). Please restart the local AI Second Brain server.'
+                    : 'Rota /api/ide/acp/remove não encontrada (HTTP 404). Reinicie o servidor local do AI Second Brain.');
+            }
+            throw new Error((result && result.error) || `HTTP ${res.status}`);
+        }
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn
+                ? `✅ <strong>Removed!</strong> AI Second Brain ACP entries removed from <code>${escapeHtml(result.file)}</code> while preserving your other settings.`
+                : `✅ <strong>Removido!</strong> Entradas ACP do AI Second Brain removidas de <code>${escapeHtml(result.file)}</code> preservando suas demais configurações.`
+        };
+        await fetchAndRenderIdeMcpModal();
+    } catch (err) {
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = { ok: false, html: `⚠️ ${escapeHtml(err.message)}` };
+        renderIdeAcpModalContent();
+    }
+}
+
+async function copyIdeAcpJsonDirect() {
+    const isEn = getActiveCockpitLang() === 'en';
+    const activePreset = (ideMcpModalState.acpData?.presets || {})[ideMcpModalState.selectedAcpId];
+    if (!activePreset) return;
+    try {
+        await navigator.clipboard.writeText(JSON.stringify(activePreset.config, null, 2));
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn ? '📋 ACP JSON copied! Paste it into your editor ACP config.' : '📋 JSON ACP copiado! Cole nas configurações ACP do seu editor.'
+        };
+        renderIdeAcpModalContent();
+    } catch (_) {
+        ideMcpModalState.feedback = {
+            ok: false,
+            html: isEn ? 'Could not copy automatically — open the JSON / Command tab to copy.' : 'Não foi possível copiar automaticamente — abra a aba JSON / Comando para copiar.'
+        };
+        renderIdeAcpModalContent();
+    }
+}
+
+async function copyIdeAcpCommand() {
+    const isEn = getActiveCockpitLang() === 'en';
+    const activePreset = (ideMcpModalState.acpData?.presets || {})[ideMcpModalState.selectedAcpId];
+    if (!activePreset?.commandLine) return;
+    try {
+        await navigator.clipboard.writeText(activePreset.commandLine);
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn ? '📋 CLI command copied!' : '📋 Comando CLI copiado!'
+        };
+        renderIdeAcpModalContent();
+    } catch (_) {}
+}
+
+async function changeIdeMcpProject(projectName) {
+    ideMcpModalState.selectedProject = projectName;
+    ideMcpModalState.openDropdown = null;
+    ideMcpModalState.feedback = null;
+    await fetchAndRenderIdeMcpModal();
+}
+
+async function applyIdeMcpConfigNow() {
+    const isEn = getActiveCockpitLang() === 'en';
+    if (!ideMcpModalState.selectedProject || ideMcpModalState.saving) return;
+    ideMcpModalState.saving = true;
+    ideMcpModalState.feedback = null;
+    renderIdeMcpModalContent();
+
+    try {
+        const res = await fetch('/api/ide/mcp/configure', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: ideMcpModalState.selectedProject,
+                ideId: ideMcpModalState.selectedIdeId
+            })
+        });
+        const rawText = await res.text();
+        let result = null;
+        try { result = JSON.parse(rawText); } catch (_) {}
+        if (!res.ok || !result || !result.success) {
+            if (res.status === 404) {
+                throw new Error(isEn
+                    ? 'Route /api/ide/mcp/configure not found (HTTP 404). Please restart the local AI Second Brain server.'
+                    : 'Rota /api/ide/mcp/configure não encontrada (HTTP 404). Reinicie o servidor local do AI Second Brain (feche e abra o start-brain.bat / server.js).');
+            }
+            throw new Error((result && result.error) || `HTTP ${res.status}: ${rawText.slice(0, 120)}`);
+        }
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn
+                ? `✅ <strong>Done!</strong> Saved <code>${escapeHtml(result.file)}</code>${result.merged ? ' (merged with existing servers)' : ''} and updated your project bridge. Open the project in your IDE and start coding!`
+                : `✅ <strong>Pronto!</strong> Arquivo <code>${escapeHtml(result.file)}</code> gravado${result.merged ? ' (mesclado com seus servidores existentes)' : ''} e ponte do projeto atualizada. Agora é só abrir o projeto na sua IDE e programar normalmente!`
+        };
+        await fetchAndRenderIdeMcpModal();
+    } catch (err) {
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: false,
+            html: `⚠️ ${escapeHtml(err.message)}`
+        };
+        renderIdeMcpModalContent();
+    }
+}
+
+async function removeIdeMcpConfigNow() {
+    const isEn = getActiveCockpitLang() === 'en';
+    if (!ideMcpModalState.selectedProject || ideMcpModalState.saving || !ideMcpModalState.data) return;
+
+    const activePreset = (ideMcpModalState.data.presets || {})[ideMcpModalState.selectedIdeId];
+    const ideName = activePreset?.name || ideMcpModalState.selectedIdeId;
+    const fileRel = activePreset?.file || '.mcp.json';
+    const bridgeFile = activePreset?.bridgeFile || '';
+
+    const confirmed = await showBrainConfirm({
+        title: isEn ? 'Remove MCP integration?' : 'Remover integração MCP?',
+        badge: isEn ? 'SAFE REMOVAL' : 'REMOÇÃO SEGURA',
+        icon: '🗑️',
+        danger: true,
+        confirmText: isEn ? 'Remove MCP' : 'Remover MCP',
+        cancelText: isEn ? 'Cancel' : 'Cancelar',
+        message: isEn
+            ? `This will remove only the <strong>ai-second-brain</strong> entry from <code>${escapeHtml(fileRel)}</code> in project <strong>${escapeHtml(ideMcpModalState.selectedProject)}</strong> (${escapeHtml(ideName)}).<br><br>Other MCP servers in that file, your <code>${escapeHtml(bridgeFile || 'bridge')}</code> file, and your recorded AI Economy history will be preserved.`
+            : `Esta ação removerá apenas a entrada <strong>ai-second-brain</strong> de <code>${escapeHtml(fileRel)}</code> no projeto <strong>${escapeHtml(ideMcpModalState.selectedProject)}</strong> (${escapeHtml(ideName)}).<br><br>Outros servidores MCP do arquivo, a ponte <code>${escapeHtml(bridgeFile || '.md')}</code> e seu histórico de Economia de IA serão preservados.`
+    });
+
+    if (!confirmed) return;
+
+    ideMcpModalState.saving = true;
+    ideMcpModalState.feedback = null;
+    renderIdeMcpModalContent();
+
+    try {
+        const res = await fetch('/api/ide/mcp/remove', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: ideMcpModalState.selectedProject,
+                ideId: ideMcpModalState.selectedIdeId
+            })
+        });
+        const rawText = await res.text();
+        let result = null;
+        try { result = JSON.parse(rawText); } catch (_) {}
+        if (!res.ok || !result || !result.success) {
+            if (res.status === 404) {
+                throw new Error(isEn
+                    ? 'Route /api/ide/mcp/remove not found (HTTP 404). Please restart the local AI Second Brain server.'
+                    : 'Rota /api/ide/mcp/remove não encontrada (HTTP 404). Reinicie o servidor local do AI Second Brain (feche e abra o start-brain.bat / server.js).');
+            }
+            throw new Error((result && result.error) || `HTTP ${res.status}: ${rawText.slice(0, 120)}`);
+        }
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn
+                ? `✅ <strong>Removed!</strong> ${result.fileDeleted ? `Deleted empty file <code>${escapeHtml(result.file)}</code>.` : `Removed <code>ai-second-brain</code> from <code>${escapeHtml(result.file)}</code> while preserving your other MCP servers.`}`
+                : `✅ <strong>Removido!</strong> ${result.fileDeleted ? `Arquivo vazio <code>${escapeHtml(result.file)}</code> removido com segurança.` : `Entrada <code>ai-second-brain</code> removida de <code>${escapeHtml(result.file)}</code> preservando seus outros servidores MCP.`}`
+        };
+        await fetchAndRenderIdeMcpModal();
+    } catch (err) {
+        ideMcpModalState.saving = false;
+        ideMcpModalState.feedback = {
+            ok: false,
+            html: `⚠️ ${escapeHtml(err.message)}`
+        };
+        renderIdeMcpModalContent();
+    }
+}
+
+async function copyIdeMcpJson() {
+    const isEn = getActiveCockpitLang() === 'en';
+    const pre = document.getElementById('ideMcpJsonPreview');
+    if (!pre) return;
+    const rerender = () => {
+        if (ideMcpModalState.mode === 'acp') renderIdeAcpModalContent();
+        else renderIdeMcpModalContent();
+    };
+    try {
+        await navigator.clipboard.writeText(pre.textContent || '');
+        ideMcpModalState.feedback = {
+            ok: true,
+            html: isEn ? '📋 JSON copied to clipboard!' : '📋 JSON copiado para a área de transferência!'
+        };
+        rerender();
+    } catch (_) {
+        ideMcpModalState.feedback = {
+            ok: false,
+            html: isEn ? 'Could not access clipboard — please select and copy the JSON manually.' : 'Não foi possível copiar automaticamente — selecione e copie o JSON acima.'
+        };
+        rerender();
+    }
+}
+
 function updateUsageMiniWidgetFromSummary(summary) {
     const pill = document.getElementById('btnUsageMiniPill');
     const txt = document.getElementById('usageMiniPillText');
@@ -16356,6 +17573,8 @@ function openUsageMethodologyModal() {
         { icon: '🔬', title: 'Research Lab Reuse', tag: '🟢 Measured', tagTone: 'ok', desc: 'Counts the exact tokens saved in the `.md` frontmatter whenever an existing subtopic is reused.' },
         { icon: '⚡', title: 'JEV Decisions (0ms)', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Uses a conservative average token count for the LLM stage avoided by local rules.' },
         { icon: '🎯', title: 'Surgical Context', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Calculated conservatively as **(full matched doc chars − sent snippet chars) ÷ 4**.' },
+        { icon: '💻', title: 'Connected IDE (MCP)', tag: '🟡 Estimated', tagTone: 'warn', desc: 'Measures surgical context delivered by `scripts/brain-mcp.js` vs. full project docs avoided. Closed IDEs (Copilot/Cursor) do not expose raw code-generation tokens.' },
+        { icon: '⚡', title: 'IDE Coding Tokens (ACP)', tag: '🟢 Measured', tagTone: 'ok', desc: 'Captures incremental `usage_update` deltas (real tokens & USD cost) from ACP-compatible agents via `scripts/brain-acp-proxy.js`.' },
         { icon: '💵', title: 'Estimated Cost', tag: '🟡 Reference', tagTone: 'warn', desc: 'Calculated from your local editable unit price table in `config/ai-pricing.json`.' },
         { icon: '🔒', title: '100% Local Privacy', tag: 'Gitignored', tagTone: 'info', desc: 'Telemetry lives inside `.brain-telemetry/` (ignored by Git) and stores **zero prompts or source code**.' }
     ] : [
@@ -16364,6 +17583,8 @@ function openUsageMethodologyModal() {
         { icon: '🔬', title: 'Reaproveitamento no Research Lab', tag: '🟢 Medido', tagTone: 'ok', desc: 'Contabiliza os tokens exatos gravados no frontmatter do `.md` quando um subtópico pronto é reaproveitado.' },
         { icon: '⚡', title: 'Decisões JEV (0ms)', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Usa uma média conservadora de tokens da etapa de LLM que foi evitada por regras locais.' },
         { icon: '🎯', title: 'Contexto cirúrgico', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Calculado de forma conservadora como **(caracteres completos − caracteres enviados) ÷ 4**.' },
+        { icon: '💻', title: 'IDE Conectada (MCP)', tag: '🟡 Estimado', tagTone: 'warn', desc: 'Mede o contexto cirúrgico entregue por `scripts/brain-mcp.js` vs. leitura completa dos documentos. IDEs fechadas (Copilot/Cursor) não expõem tokens brutos de código.' },
+        { icon: '⚡', title: 'Codificação na IDE (ACP)', tag: '🟢 Medido', tagTone: 'ok', desc: 'Captura deltas reais de `usage_update` (tokens e custo USD) em agentes compatíveis com ACP via `scripts/brain-acp-proxy.js`.' },
         { icon: '💵', title: 'Custo Estimado', tag: '🟡 Referência', tagTone: 'warn', desc: 'Calculado com base na sua tabela local editável de preços em `config/ai-pricing.json`.' },
         { icon: '🔒', title: 'Privacidade 100% local', tag: 'Ignorado no Git', tagTone: 'info', desc: 'A telemetria fica em `.brain-telemetry/` (no `.gitignore`) e guarda **zero prompts ou código-fonte**.' }
     ];

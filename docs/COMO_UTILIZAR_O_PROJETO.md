@@ -387,9 +387,25 @@ flowchart TD
 
 ### Painel `💚 Economia de IA` (FinOps Local · Sem Admin Key)
 No Cockpit Web, a aba **`💚 Economia de IA`** (também acessível pelo mini-widget no topo) acompanha em tempo real o impacto financeiro e técnico da governança:
-- **Consumo exato vs. Economia (🟢 Medido e 🟡 Estimado):** mede tokens reais de entrada/saída de todas as chamadas e contabiliza separadamente a economia por **Cache persistente em disco** (`.brain-telemetry/cache/`), **Reaproveitamento no Research Lab**, **Decisões JEV (0ms)** e **Contexto cirúrgico**.
+- **Consumo exato vs. Economia (🟢 Medido e 🟡 Estimado):** mede tokens reais de entrada/saída de todas as chamadas e contabiliza separadamente a economia por **Cache persistente em disco** (`.brain-telemetry/cache/`), **Reaproveitamento no Research Lab**, **Decisões JEV (0ms)**, **Contexto cirúrgico** e **IDE Conectada via MCP**.
 - **Compatível com qualquer API Key comum:** não exige chave administrativa; exibe cabeçalhos de *rate limit* (`TPM`/`RPM`), saldo da chave no OpenRouter (quando ativo), alerta opcional de orçamento mensal (80%), toggle **`USD ⇄ BRL`** (taxa manual), tabela editável em `config/ai-pricing.json` e exportação CSV.
 - **Privacidade corporativa:** o ledger `.brain-telemetry/usage-AAAA-MM.jsonl` é ignorado pelo Git e grava **zero prompts ou código-fonte** — apenas contadores numéricos.
+
+### Integração Universal de IDEs via MCP Local (`scripts/brain-mcp.js`)
+Para que a sua IDE (VS Code + GitHub Copilot, Visual Studio Professional, Claude Code, Antigravity, Cursor AI, Windsurf, Cline / Roo ou Padrão Universal) consulte o Segundo Cérebro automaticamente enquanto você programa — **sem digitar comandos manuais** e **mesmo com o Cockpit fechado**:
+1. Abra o painel **`💚 Economia de IA`** no Cockpit e clique em **`Conectar IDE (MCP)`** (ou no banner do topo).
+2. Selecione o **Projeto** e a **IDE ou Assistente de IA** desejada.
+3. Clique em **`⚡ Configurar automaticamente`**: o Cockpit cria ou mescla com segurança o arquivo MCP (`.vscode/mcp.json`, `.mcp.json` ou `.cursor/mcp.json`, preservando outros servidores MCP existentes) e ativa o gatilho automático na ponte correspondente (`GEMINI.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules`, `.windsurfrules`, `.clinerules` ou `AGENTS.md`).
+4. Abra o projeto na IDE em **Agent Mode** e programe normalmente: a IA chamará `get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate` e `log_dev_session` sob demanda, registrando a economia de contexto em tempo real no painel.
+- **Remoção segura:** quando precisar desconectar uma IDE, o botão **`🗑️ Remover MCP`** remove apenas a entrada `ai-second-brain` do JSON (preservando outros servidores MCP, a ponte `.md` e o histórico de economia).
+- **Transparência sobre contas fechadas (GitHub Copilot / Cursor):** IDEs de conta fechada não expõem tokens brutos de geração de código; via MCP, o painel mede com honestidade o contexto cirúrgico entregue e as decisões economizadas pelo AI Second Brain.
+
+### Telemetria de Consumo Real via Proxy ACP (`scripts/brain-acp-proxy.js`)
+Para desenvolvedores que utilizam agentes e editores compatíveis com o **Agent Client Protocol (ACP)** — como **Claude Code (ACP)**, **Gemini CLI (ACP)**, **Codex CLI (ACP)**, **Zed Editor** e **JetBrains IDEs** — é possível capturar **100% dos tokens reais e custo real** de todo prompt de codificação (mesmo prompts simples que não consultam nenhum `.md`):
+1. No modal **`Conectar sua IDE ao AI Second Brain`**, alterne para a aba superior **`ACP · Consumo Real de Código`**.
+2. Selecione o **Projeto** e o **Agente ou Editor ACP** desejado.
+3. Clique em **`📋 Copiar JSON ACP`** (ou copie o comando wrapper na aba **JSON / Comando**) e cole na configuração `agent_servers` do seu editor.
+4. O `brain-acp-proxy.js` repassa o tráfego `stdio` de forma 100% transparente e escuta passivamente apenas os eventos oficiais `session/update` (`usage_update`), gravando deltas numéricos de tokens e custo em `.brain-telemetry/` com **zero prompts ou código-fonte armazenados**.
 
 ---
 

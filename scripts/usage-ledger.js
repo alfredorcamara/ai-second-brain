@@ -194,6 +194,111 @@ function recordSaving({
 }
 
 /**
+ * Registra chamada recebida de uma IDE conectada via MCP (VS Code + Copilot, Visual Studio Pro, Claude, Cursor, etc.)
+ * Grava apenas metadados numéricos (zero prompts/código) em um único registro atômico.
+ */
+function recordIdeMcpEvent({
+    client = 'IDE (MCP)',
+    clientRaw = '',
+    clientVersion = '',
+    tool = 'get_project_context',
+    project = '',
+    deliveredTokens = 0,
+    baselineTokens = 0,
+    savedTokens = 0,
+    detail = ''
+} = {}, options = {}) {
+    const telemetryDir = options.telemetryDir || DEFAULT_TELEMETRY_DIR;
+    const pricingPath = options.pricingPath || aiPricing.DEFAULT_PRICING_PATH;
+    const delivered = Math.max(0, Math.round(Number(deliveredTokens) || 0));
+    const saved = Math.max(0, Math.round(Number(savedTokens) || 0));
+    const baseline = Math.max(delivered + saved, Math.round(Number(baselineTokens) || 0));
+
+    // Custo de referência conservador (input tokens evitados na IDE)
+    const { costUsd, pricing } = aiPricing.estimateCostUsd('local', '', saved, 0, pricingPath);
+
+    return appendRecord({
+        ts: new Date().toISOString(),
+        kind: 'ide-mcp',
+        strategy: 'ide-mcp',
+        confidence: 'estimated',
+        provider: 'ide-mcp',
+        providerName: client || 'IDE (MCP)',
+        client: client || 'IDE (MCP)',
+        clientRaw: String(clientRaw || '').slice(0, 60),
+        clientVersion: String(clientVersion || '').slice(0, 30),
+        model: tool || 'mcp',
+        tool: tool || 'get_project_context',
+        stage: `ide-mcp-${tool || 'context'}`,
+        project: project || '',
+        inputTokens: delivered,
+        outputTokens: 0,
+        deliveredTokens: delivered,
+        baselineTokens: baseline,
+        savedTokens: saved,
+        savedCostUsd: costUsd,
+        pricingKnown: pricing.pricingKnown,
+        detail: String(detail || '').slice(0, 140)
+    }, telemetryDir);
+}
+
+/**
+ * Registra consumo real de codificação capturado via Proxy ACP (`session/update` -> `usage_update`).
+ * Entra como `kind: 'call'` (`source: 'ide-acp'`) para somar nos KPIs de consumo real (`🟢 Medido`)
+ * e também alimenta o resumo dedicado `summary.ideAcp`. Zero prompts/código gravados.
+ */
+function recordIdeAcpUsage({
+    agent = 'ACP Agent',
+    client = '',
+    model = '',
+    project = '',
+    sessionId = '',
+    deltaTokens = 0,
+    contextUsed = 0,
+    contextSize = null,
+    deltaCostUsd = 0,
+    currency = 'USD'
+} = {}, options = {}) {
+    const telemetryDir = options.telemetryDir || DEFAULT_TELEMETRY_DIR;
+    const tokens = Math.max(0, Math.round(Number(deltaTokens) || 0));
+    const cost = Math.max(0, Number(deltaCostUsd) || 0);
+    if (tokens === 0 && cost === 0) return null;
+
+    const used = Math.max(0, Math.round(Number(contextUsed) || 0));
+    const size = (typeof contextSize === 'number' && Number.isFinite(contextSize) && contextSize > 0)
+        ? Math.round(contextSize)
+        : null;
+    const agentLabel = String(agent || 'ACP Agent').slice(0, 48);
+    const clientLabel = String(client || '').slice(0, 48);
+
+    return appendRecord({
+        ts: new Date().toISOString(),
+        kind: 'call',
+        source: 'ide-acp',
+        provider: 'ide-acp',
+        providerName: agentLabel,
+        agent: agentLabel,
+        client: clientLabel,
+        model: String(model || agentLabel).slice(0, 64),
+        stage: 'ide-acp-coding',
+        project: String(project || '').trim(),
+        sessionId: String(sessionId || '').slice(0, 64),
+        inputTokens: tokens,
+        outputTokens: 0,
+        totalTokens: tokens,
+        contextUsed: used,
+        contextSize: size,
+        costUsd: round6(cost),
+        currency: String(currency || 'USD').toUpperCase(),
+        pricingKnown: cost > 0,
+        status: 'ok',
+        errorCode: null,
+        ruleId: null,
+        latencyMs: 0
+    }, telemetryDir);
+}
+
+/**
  * Remove os arquivos JSONL de telemetria local (ação explícita do usuário)
  */
 function clearLedger(telemetryDir = DEFAULT_TELEMETRY_DIR) {
@@ -463,8 +568,25 @@ function getSummary({ period = '30d', project = 'all', provider = 'all', tz = ''
         cache: { id: 'cache', confidence: 'measured', count: 0, tokens: 0, costUsd: 0 },
         'research-reuse': { id: 'research-reuse', confidence: 'measured', count: 0, tokens: 0, costUsd: 0 },
         jev: { id: 'jev', confidence: 'estimated', count: 0, tokens: 0, costUsd: 0 },
-        'surgical-context': { id: 'surgical-context', confidence: 'estimated', count: 0, tokens: 0, costUsd: 0 }
+        'surgical-context': { id: 'surgical-context', confidence: 'estimated', count: 0, tokens: 0, costUsd: 0 },
+        'ide-mcp': { id: 'ide-mcp', confidence: 'estimated', count: 0, tokens: 0, costUsd: 0 }
     };
+
+    const ideMcpClientsMap = new Map();
+    const ideMcpToolsMap = new Map();
+    const ideMcpProjectsSet = new Set();
+    let ideMcpTotalCalls = 0;
+    let ideMcpDeliveredTokens = 0;
+    let ideMcpSavedTokens = 0;
+    let ideMcpSavedCostUsd = 0;
+    let ideMcpLastSeen = null;
+
+    const ideAcpAgentsMap = new Map();
+    const ideAcpProjectsSet = new Set();
+    let ideAcpTotalEvents = 0;
+    let ideAcpTotalTokens = 0;
+    let ideAcpTotalCostUsd = 0;
+    let ideAcpLastSeen = null;
 
     const byDayMap = new Map();
     const byModelMap = new Map();
@@ -524,6 +646,33 @@ function getSummary({ period = '30d', project = 'all', provider = 'all', tz = ''
                 row.outputTokens += out;
                 row.totalTokens += tot;
                 row.costUsd += cost;
+
+                if (r.source === 'ide-acp' || r.provider === 'ide-acp') {
+                    const agentName = r.agent || r.providerName || 'ACP Agent';
+                    ideAcpTotalEvents++;
+                    ideAcpTotalTokens += tot;
+                    ideAcpTotalCostUsd += cost;
+                    if (r.project) ideAcpProjectsSet.add(r.project);
+                    if (r.ts && (!ideAcpLastSeen || r.ts > ideAcpLastSeen)) {
+                        ideAcpLastSeen = r.ts;
+                    }
+                    if (!ideAcpAgentsMap.has(agentName)) {
+                        ideAcpAgentsMap.set(agentName, {
+                            name: agentName,
+                            events: 0,
+                            tokens: 0,
+                            costUsd: 0,
+                            projects: [],
+                            lastSeen: r.ts || null
+                        });
+                    }
+                    const aRow = ideAcpAgentsMap.get(agentName);
+                    aRow.events++;
+                    aRow.tokens += tot;
+                    aRow.costUsd += cost;
+                    if (r.project && !aRow.projects.includes(r.project)) aRow.projects.push(r.project);
+                    if (r.ts && (!aRow.lastSeen || r.ts > aRow.lastSeen)) aRow.lastSeen = r.ts;
+                }
             }
         } else if (r.kind === 'saving') {
             const toks = Number(r.savedTokens) || 0;
@@ -548,6 +697,56 @@ function getSummary({ period = '30d', project = 'all', provider = 'all', tz = ''
                 row.cacheHits++;
                 row.savedTokens += toks;
             }
+        } else if (r.kind === 'ide-mcp') {
+            const delivered = Number(r.deliveredTokens || r.inputTokens) || 0;
+            const saved = Number(r.savedTokens) || 0;
+            const cost = Number(r.savedCostUsd) || 0;
+            const clientName = r.client || r.providerName || 'IDE (MCP)';
+            const toolName = r.tool || r.model || 'get_project_context';
+
+            ideMcpTotalCalls++;
+            ideMcpDeliveredTokens += delivered;
+            ideMcpSavedTokens += saved;
+            ideMcpSavedCostUsd += cost;
+            if (r.project) ideMcpProjectsSet.add(r.project);
+            if (r.ts && (!ideMcpLastSeen || r.ts > ideMcpLastSeen)) {
+                ideMcpLastSeen = r.ts;
+            }
+
+            if (saved > 0) {
+                savedTokensEstimated += saved;
+                savedCostEstimatedUsd += cost;
+                dayBucket.savedTokens += saved;
+                dayBucket.savedCostUsd += cost;
+            }
+            strategies['ide-mcp'].count++;
+            strategies['ide-mcp'].tokens += saved;
+            strategies['ide-mcp'].costUsd += cost;
+
+            if (!ideMcpClientsMap.has(clientName)) {
+                ideMcpClientsMap.set(clientName, {
+                    name: clientName,
+                    calls: 0,
+                    deliveredTokens: 0,
+                    savedTokens: 0,
+                    projects: [],
+                    lastSeen: r.ts || null
+                });
+            }
+            const cRow = ideMcpClientsMap.get(clientName);
+            cRow.calls++;
+            cRow.deliveredTokens += delivered;
+            cRow.savedTokens += saved;
+            if (r.project && !cRow.projects.includes(r.project)) cRow.projects.push(r.project);
+            if (r.ts && (!cRow.lastSeen || r.ts > cRow.lastSeen)) cRow.lastSeen = r.ts;
+
+            if (!ideMcpToolsMap.has(toolName)) {
+                ideMcpToolsMap.set(toolName, { tool: toolName, calls: 0, deliveredTokens: 0, savedTokens: 0 });
+            }
+            const tRow = ideMcpToolsMap.get(toolName);
+            tRow.calls++;
+            tRow.deliveredTokens += delivered;
+            tRow.savedTokens += saved;
         } else if (r.kind === 'recovery') {
             recoveryCount++;
         }
@@ -627,6 +826,28 @@ function getSummary({ period = '30d', project = 'all', provider = 'all', tz = ''
             ...s,
             costUsd: round6(s.costUsd)
         })),
+        ideMcp: {
+            connected: ideMcpTotalCalls > 0,
+            totalCalls: ideMcpTotalCalls,
+            deliveredTokens: ideMcpDeliveredTokens,
+            savedTokens: ideMcpSavedTokens,
+            savedCostUsd: round6(ideMcpSavedCostUsd),
+            lastSeen: ideMcpLastSeen,
+            projects: Array.from(ideMcpProjectsSet).sort(),
+            clients: Array.from(ideMcpClientsMap.values()).sort((a, b) => b.calls - a.calls),
+            tools: Array.from(ideMcpToolsMap.values()).sort((a, b) => b.calls - a.calls)
+        },
+        ideAcp: {
+            connected: ideAcpTotalEvents > 0,
+            totalEvents: ideAcpTotalEvents,
+            totalTokens: ideAcpTotalTokens,
+            totalCostUsd: round6(ideAcpTotalCostUsd),
+            lastSeen: ideAcpLastSeen,
+            projects: Array.from(ideAcpProjectsSet).sort(),
+            agents: Array.from(ideAcpAgentsMap.values())
+                .map(a => ({ ...a, costUsd: round6(a.costUsd) }))
+                .sort((a, b) => b.tokens - a.tokens)
+        },
         byDay: byDay.map(d => ({
             ...d,
             costUsd: round6(d.costUsd),
@@ -681,8 +902,8 @@ function exportCsv({ period = '30d', project = 'all', provider = 'all', tz = '' 
             esc(r.project || ''),
             r.inputTokens || 0,
             r.outputTokens || 0,
-            r.kind === 'saving' ? (r.savedTokens || 0) : (r.totalTokens || 0),
-            r.kind === 'saving' ? (r.savedCostUsd || 0) : (r.costUsd || 0),
+            (r.kind === 'saving' || r.kind === 'ide-mcp') ? (r.savedTokens || 0) : (r.totalTokens || 0),
+            (r.kind === 'saving' || r.kind === 'ide-mcp') ? (r.savedCostUsd || 0) : (r.costUsd || 0),
             esc(r.status || 'ok'),
             esc(r.errorCode || ''),
             esc(r.ruleId || '')
@@ -700,6 +921,8 @@ module.exports = {
     setOnEventListener,
     recordAiCall,
     recordSaving,
+    recordIdeMcpEvent,
+    recordIdeAcpUsage,
     recordRecovery,
     readAllRecords,
     getSummary,

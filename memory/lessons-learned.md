@@ -51,6 +51,14 @@
 - **Contexto**: Embutir resumos (snapshots de stack, status e próximos passos) dentro dos arquivos de ponte (`.cursorrules`, `copilot-instructions.md`, `CLAUDE.md`, etc.) gera desatualização silenciosa (*drift*) quando os contratos são editados via IDE e induz o LLM ao "atalho preguiçoso" (deixar de abrir `PROJECT.md` e `CURRENT_STATE.md`).
 - **Padrão Correto**: Todas as 7 pontes devem ser geradas por uma fonte única (`scripts/bridge-templates.js`) com exatamente o mesmo corpo de regras, atuando exclusivamente como **roteadores e constituição estática** (bloqueio de leitura obrigatória dos contratos reais), sem duplicar dados dinâmicos do projeto.
 
+### Lição: Integração Multi-IDE via MCP Local + Proxy ACP (`usage_update`) e Validação Real de Conteúdo
+- **Contexto**: Cada IDE descobre servidores MCP em locais e formatos diferentes (ex.: VS Code usa `.vscode/mcp.json` com chave `"servers"`, Visual Studio Pro usa `.mcp.json` com `"servers"`, Claude Code/Windsurf/Cline usam `.mcp.json` com `"mcpServers"`, Cursor usa `.cursor/mcp.json` e Google Antigravity usa `~/.gemini/config/mcp_config.json`). Além disso, checar apenas `fs.existsSync(bridgeFile)` gerava falsos positivos em projetos antigos que já tinham um `GEMINI.md` sem as regras MCP, e IDEs de conta fechada (GitHub Copilot / Cursor) não expõem tokens brutos de geração de código via MCP.
+- **Padrão Correto**:
+  1. Usar transporte **`stdio`** (`scripts/brain-mcp.js`) para que a IDE inicie o servidor silenciosamente mesmo com o Cockpit fechado, gravando telemetria direto em `.brain-telemetry/*.jsonl` (com watcher SSE no `server.js`).
+  2. Validar status de configuração lendo o **conteúdo real** no disco: JSON válido + `rootKey` exata + `BRAIN_IDE_CLIENT` + existência do script `brain-mcp.js` + presença das instruções MCP (`ai-second-brain` e `get_project_context`) dentro da ponte `.md`, sempre escopado ao projeto selecionado e com `Cache-Control: no-store`.
+  3. Ao remover MCP, remover apenas a entrada `"ai-second-brain"` preservando outros servidores MCP do usuário.
+  4. Para captura de **tokens reais e custo real** de todo prompt de codificação em agentes abertos (Claude Code, Gemini CLI, Codex CLI, Zed, JetBrains), usar o **Proxy ACP transparente** (`scripts/brain-acp-proxy.js`) ouvindo `session/update` (`usage_update`) com cálculo de delta incremental por sessão e zero prompts armazenados.
+
 ---
 
 ## 🗄️ Arquivo de Lições Específicas

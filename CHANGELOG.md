@@ -7,6 +7,34 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.0] — 2026-12-18
+
+### 🔌 Integração Universal de IDEs via MCP Local & Modal "Conectar sua IDE"
+- **Servidor MCP Local Zero-Dependência (`scripts/brain-mcp.js`)**:
+  - Protocolo JSON-RPC 2.0 sobre `stdio` (funciona mesmo com o Cockpit fechado) com 5 ferramentas: `get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate` e `log_dev_session`.
+  - Grava telemetria numérica de contexto cirúrgico e economia diretamente em `.brain-telemetry/usage-AAAA-MM.jsonl` (zero prompts ou código-fonte).
+- **Telemetria MCP & Atualização ao Vivo (`scripts/usage-ledger.js`, `server.js`)**:
+  - Nova função `recordIdeMcpEvent()`, estratégia `ide-mcp` e agregação `summary.ideMcp` (IDEs conectadas, consultas, tokens entregues e economizados) + exportação CSV.
+  - Monitoramento em tempo real de `.brain-telemetry/*.jsonl` via SSE no `server.js`, além das rotas `GET /api/ide/mcp/status`, `POST /api/ide/mcp/configure` e `POST /api/ide/mcp/remove`.
+- **Pontes & Presets Alinhados (`scripts/bridge-templates.js`)**:
+  - Seção 5 adicionada às pontes com gatilho automático MCP (PT/EN) e 8 presets individuais alinhados a *Pontes de IA para IDEs* (`GitHub Copilot (VS Code)`, `GitHub Copilot (Visual Studio Pro)`, `Claude Code`, `Antigravity`, `Cursor AI`, `Windsurf`, `Cline / Roo` e `Padrão Universal`).
+  - Mesclagem segura (`writeIdeMcpConfig`) e remoção cirúrgica (`removeIdeMcpConfig`) preservando outros servidores MCP existentes.
+- **UX/UI no Painel de Economia & Modal "Conectar sua IDE" (`docs/brain-ui/app.js`, `style.css`)**:
+  - Banner de status da IDE com ícone SVG vetorial e CTA índigo oficial do Cockpit + modal responsivo com seletores visuais simétricos, 3 abas (*Passo a passo*, *Arquivo JSON* e *O que é contabilizado?*), nota de transparência sobre Copilot/Cursor e confirmação nativa (`showBrainConfirm`) para remoção segura.
+- **Qualidade & Diagnóstico (`scripts/test-brain-mcp.js`, `scripts/doctor.js`)**:
+  - Nova suíte automatizada `scripts/test-brain-mcp.js` (handshake `stdio`, presets, mesclagem/remoção segura e telemetria) e verificação de integridade MCP integrada ao `scripts/doctor.js`.
+
+### ⚡ Proxy ACP Transparente — Consumo Real de Tokens & Custo na IDE (`scripts/brain-acp-proxy.js`)
+- **Agent Client Protocol (`scripts/brain-acp-proxy.js`)**:
+  - Wrapper local zero-dependência sobre `stdio` que repassa 100% do tráfego JSON-RPC entre IDE e agente sem interferência e escuta passivamente notificações oficiais `session/update` (`usage_update`), calculando deltas incrementais por sessão (com suporte a patch semantics e compactação de contexto) e gravando **zero prompts ou código-fonte**.
+- **Telemetria ACP & Presets (`scripts/usage-ledger.js`, `scripts/bridge-templates.js`, `server.js`)**:
+  - Nova função `recordIdeAcpUsage()` integrada aos KPIs de consumo medido, gráfico diário, CSV e resumo dedicado `summary.ideAcp`.
+  - 5 presets prontos (`Claude Code (ACP)`, `Gemini CLI (ACP)`, `Codex CLI (ACP)`, `Zed Editor`, `JetBrains IDEs`) servidos em `GET /api/ide/acp/status?project=...`.
+- **UI & Testes (`docs/brain-ui/app.js`, `style.css`, `scripts/test-brain-acp.js`)**:
+  - Alternador **`MCP · Contexto & Economia` | `ACP · Consumo Real de Código`** no modal *Conectar sua IDE*, chips de agentes ACP no painel de Economia e suíte automatizada `scripts/test-brain-acp.js` validando passthrough, deltas, compactação, privacidade e exportação CSV.
+
+---
+
 ## [1.6.2] — 2026-12-16
 
 ### 🔬 Autonomous Research Lab — Explorer `⊞ Cards ⇄ ☰ Lista` & Prompt Vivo com Revisão IA
