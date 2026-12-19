@@ -2112,6 +2112,19 @@ function scrollToDocCap(capId, event) {
 let _lastOpenedDocPath = '';
 let _currentFolderExplorerPath = '';
 
+function stripLeadingTitleEmoji(rawTitle, icon) {
+    let t = String(rawTitle || '').trim();
+    if (!t) return '';
+    if (icon) {
+        const ic = String(icon).trim();
+        if (ic && t.startsWith(ic)) {
+            t = t.slice(ic.length).trim();
+        }
+    }
+    const stripped = t.replace(/^(?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?\s*)+/u, '').trim();
+    return stripped || String(rawTitle || '').trim();
+}
+
 function showDynamicDocument(file) {
     currentView = 'doc';
     _currentFolderExplorerPath = '';
@@ -2303,12 +2316,14 @@ function showGenericPage(path) {
             ${directFiles.map((item) => {
                 const itemPath = String(item.path || '').replace(/\\/g, '/');
                 const fileName = itemPath.split('/').pop();
-                const displayTitle = item.title || item.label || item.name || fileName;
+                const itemIcon = item.icon || '📄';
+                const rawTitle = item.title || item.label || item.name || fileName;
+                const displayTitle = stripLeadingTitleEmoji(rawTitle, itemIcon);
                 const isLastRead = _lastOpenedDocPath && _lastOpenedDocPath.toLowerCase() === itemPath.toLowerCase();
                 return `
                     <div class="folder-item-card ${isLastRead ? 'is-last-read' : ''}" data-bc-path="${escapeBreadcrumbAttr(itemPath)}" onclick="navigateFromBreadcrumb(this)">
                         <div class="folder-item-top">
-                            <div class="folder-item-title">${item.icon || '📄'} ${escapeBreadcrumbAttr(displayTitle)}</div>
+                            <div class="folder-item-title">${itemIcon} ${escapeBreadcrumbAttr(displayTitle)}</div>
                             ${isLastRead ? `<span class="folder-item-pill">👁️ ${isEn ? 'Just read' : 'Lido agora'}</span>` : ''}
                         </div>
                         <div class="folder-item-meta">${escapeBreadcrumbAttr(fileName)}</div>
@@ -2329,7 +2344,7 @@ function showGenericPage(path) {
                 <span class="folder-explorer-badge">📂 ${isEn ? 'Folder Explorer' : 'Explorador de Pasta'} · ${escapeBreadcrumbAttr(summaryLabel)}</span>
                 <div class="folder-explorer-actions">${actionBtns.join('')}</div>
             </div>
-            <h1 class="folder-explorer-title"><span>${folderIcon}</span><span>${escapeBreadcrumbAttr(name)}</span></h1>
+            <h1 class="folder-explorer-title"><span class="folder-explorer-icon">${folderIcon}</span><span class="folder-explorer-name">${escapeBreadcrumbAttr(name)}</span></h1>
             <div class="folder-explorer-path">${escapeBreadcrumbAttr(cleanPath)}/</div>
         </div>
         ${subfoldersHtml}
@@ -3189,7 +3204,7 @@ function setupSearch() {
 
         dropdown.innerHTML = results.map(r => `
             <div class="search-result-item" onclick="onSearchResultClick('${escapeHtml(r.file.path)}')">
-                <div class="search-result-title">${r.file.icon || '📄'} ${escapeHtml(r.file.title)}</div>
+                <div class="search-result-title">${r.file.icon || '📄'} ${escapeHtml(stripLeadingTitleEmoji(r.file.title, r.file.icon))}</div>
                 <div class="search-result-path">${escapeHtml(r.file.path)}</div>
                 <div class="search-result-snippet">${r.snippet}</div>
             </div>
@@ -15119,8 +15134,9 @@ function renderAskSourceCardElement(src, query, index) {
 
     card.className = `ask-source-card cat-${cat}`;
 
-    // Título legível
-    const displayTitle = src.title || path.split('/').pop().replace(/\.md$/i, '');
+    // Título legível (sem duplicar emoji que já aparece no badge de ícone ao lado)
+    const rawSourceTitle = src.title || path.split('/').pop().replace(/\.md$/i, '');
+    const displayTitle = stripLeadingTitleEmoji(rawSourceTitle, icon);
 
     // Relevância calculada / score
     let scoreBadgeHtml = '';

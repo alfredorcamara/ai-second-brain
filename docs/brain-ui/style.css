@@ -907,14 +907,26 @@ body {
     color: #ffffff;
 }
 
+.doc-container .folder-explorer-title,
 .folder-explorer-title {
     font-size: 22px;
     font-weight: 700;
     color: #ffffff;
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-text-fill-color: initial;
     margin: 0 0 6px 0;
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.folder-explorer-name {
+    background: var(--gradient-primary);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
 }
 
 .folder-explorer-path {
