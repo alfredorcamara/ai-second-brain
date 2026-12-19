@@ -13,8 +13,8 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 - **Breadcrumbs em Linha Única (`docs/brain-ui/app.js`, `style.css`)**: fim da quebra em 2 linhas e blindagem total dos botões da direita (`flex-shrink: 0`), raiz compacta **`🧠`**, âncora no nome do projeto, menu flutuante **`•••`** com indentação hierárquica e selo de destino (`Painel`, `Projeto`, `Research Lab`, `Pasta`) e botão **`📋`** de copiar caminho.
 - **Roteamento de Pastas & Explorador Contextual (`navigateTo`, `showGenericPage`)**: corrigido bug em que clicar em pastas abria o 1º `.md` via `_fuzzyFindFile()`; pastas estruturais abrem suas telas nativas no Cockpit e subpastas abrem o novo **Explorador de Pasta** com separação de subpastas/arquivos, botão **`← Voltar`** e destaque **`👁️ Lido agora`**.
 
-### 🧠 Modal "Pergunte ao Cérebro" Fluido, Grid 2 Colunas & Modo `⛶ Expandir`
-- Escala responsiva `clamp(820px, 74vw, 1140px)` × `88dvh` (com breakpoints para notebooks `1366×768` / 125%), fontes citadas em **grid de 2 colunas** e botão **`⛶ Expandir / 🗗 Reduzir`** persistido em `localStorage`.
+### 🧠 Modal "Pergunte ao Cérebro" Amplo, Proporcional & Grid 2 Colunas
+- Proporção unificada `min(1280px, 90vw)` × `min(86dvh, 900px)` desde a abertura (com adaptação automática para notebooks `1366×768` / escala 125%), estado vazio centralizado verticalmente, fontes citadas em **grid de 2 colunas** (`> 1080px`) e reset automático de rolagem a cada nova pergunta.
 
 ---
 

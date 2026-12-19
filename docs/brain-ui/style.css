@@ -15004,28 +15004,16 @@ body::-webkit-scrollbar-thumb:hover {
     background: rgba(15, 23, 42, 0.94);
     border: 1px solid rgba(168, 85, 247, 0.35);
     border-radius: 20px;
-    width: min(clamp(820px, 74vw, 1140px), 95vw);
+    width: min(1280px, 90vw);
+    height: 86vh;
+    height: min(86dvh, 900px);
     max-height: 88vh;
-    max-height: min(88dvh, 940px);
-    min-height: min(480px, 74vh);
-    min-height: min(480px, 74dvh);
+    max-height: min(88dvh, 920px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 50px rgba(139, 92, 246, 0.2);
     animation: scaleInCard 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-                height 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-                max-height 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-                min-height 0.24s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.ask-brain-modal-card.ask-expanded {
-    width: min(1680px, 94vw);
-    height: 92vh;
-    height: 92dvh;
-    max-height: 92vh;
-    max-height: 92dvh;
 }
 
 @keyframes fadeInModal {
@@ -15074,36 +15062,7 @@ body::-webkit-scrollbar-thumb:hover {
 .ask-brain-header-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
-}
-
-.ask-brain-expand-btn {
-    padding: 5px 11px;
-    border-radius: 9999px;
-    border: 1px solid rgba(168, 85, 247, 0.32);
-    background: rgba(168, 85, 247, 0.10);
-    color: #e9d5ff;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.ask-brain-expand-btn:hover {
-    background: rgba(168, 85, 247, 0.24);
-    border-color: rgba(192, 132, 252, 0.65);
-    color: #ffffff;
-    box-shadow: 0 0 14px rgba(168, 85, 247, 0.28);
-}
-
-.ask-brain-expand-btn.is-expanded {
-    background: rgba(99, 102, 241, 0.22);
-    border-color: rgba(129, 140, 248, 0.6);
-    color: #ffffff;
+    gap: 12px;
 }
 
 .ask-brain-shortcut-hint {
@@ -15342,22 +15301,19 @@ body::-webkit-scrollbar-thumb:hover {
 /* Body */
 .ask-brain-body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 24px;
-    min-height: 280px;
+    display: flex;
+    flex-direction: column;
 }
 
 /* Empty State */
 .ask-brain-empty-state {
     text-align: center;
     padding: 44px 24px;
-    max-width: 580px;
-    min-height: 250px;
-    margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    max-width: 600px;
+    margin: auto;
 }
 
 .ask-empty-icon {
@@ -15382,6 +15338,7 @@ body::-webkit-scrollbar-thumb:hover {
 .ask-brain-loading-state {
     text-align: center;
     padding: 40px 20px;
+    margin: auto;
 }
 
 .ask-loading-orb-wrap {
@@ -15609,18 +15566,11 @@ body::-webkit-scrollbar-thumb:hover {
     }
 
     .ask-brain-modal-card {
-        width: min(980px, 92vw);
+        width: min(1180px, 94vw);
+        height: 90vh;
+        height: 90dvh;
         max-height: 90vh;
         max-height: 90dvh;
-        min-height: min(420px, 72dvh);
-    }
-
-    .ask-brain-modal-card.ask-expanded {
-        width: 96vw;
-        height: 94vh;
-        height: 94dvh;
-        max-height: 94vh;
-        max-height: 94dvh;
     }
 
     .ask-brain-header {
@@ -15636,19 +15586,20 @@ body::-webkit-scrollbar-thumb:hover {
     }
 }
 
-@media (max-width: 920px) {
-    .ask-brain-modal-card,
-    .ask-brain-modal-card.ask-expanded {
-        width: 96vw;
-        height: auto;
-        max-height: 93vh;
-        max-height: 93dvh;
-        min-height: 0;
-    }
-
+@media (max-width: 1080px) {
     .ask-sources-list,
     .ask-sources-extra-grid {
         grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 920px) {
+    .ask-brain-modal-card {
+        width: 96vw;
+        height: 92vh;
+        height: 92dvh;
+        max-height: 92vh;
+        max-height: 92dvh;
     }
 
     .ask-cat-select,
@@ -15663,7 +15614,6 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 @media (max-width: 680px) {
-    .ask-brain-expand-btn,
     .ask-brain-shortcut-hint {
         display: none;
     }
@@ -15707,9 +15657,10 @@ body::-webkit-scrollbar-thumb:hover {
 
 .ask-source-row-top {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .ask-source-identity {
@@ -16085,8 +16036,9 @@ body::-webkit-scrollbar-thumb:hover {
     background: rgba(11, 18, 33, 0.96);
     border: 1px solid rgba(168, 85, 247, 0.4);
     border-radius: 20px;
-    width: min(840px, 96vw);
-    max-height: 88vh;
+    width: min(940px, 92vw);
+    max-height: 86vh;
+    max-height: min(84dvh, 860px);
     display: flex;
     flex-direction: column;
     overflow: hidden;

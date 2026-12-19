@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Single-Line Breadcrumbs (`docs/brain-ui/app.js`, `style.css`)**: eliminated multi-line wrapping and shielded right-hand topbar actions (`flex-shrink: 0`), compact **`🧠`** root button, project-name anchor, hierarchical **`•••`** popover with destination badges (`Dashboard`, `Project`, `Research Lab`, `Folder`), and **`📋`** one-click path copy.
 - **Smart Folder Routing & Contextual Folder Explorer (`navigateTo`, `showGenericPage`)**: fixed a bug where clicking breadcrumb folders fell back to `_fuzzyFindFile()` and opened the first random `.md` file; structural project paths now route to their native Cockpit tabs while document subfolders open a hierarchical **Folder Explorer** with **`← Back to <file>`** and **`👁️ Just read`** highlights.
 
-### 🧠 Fluid "Ask the Brain" Modal, 2-Column Sources Grid & `⛶ Expand` Focus Mode
-- Fluid viewport sizing `clamp(820px, 74vw, 1140px)` × `88dvh` (with laptop `1366×768` / 125% scaling breakpoints), **2-column cited sources grid**, and **`⛶ Expand / 🗗 Collapse`** toggle persisted in `localStorage`.
+### 🧠 Tall Unified "Ask the Brain" Modal & 2-Column Sources Grid
+- Unified balanced viewport sizing `min(1280px, 90vw)` × `min(86dvh, 900px)` right from open (with automatic laptop `1366×768` / 125% scaling breakpoints), vertically centered empty/loading states, **2-column cited sources grid** (`> 1080px`), and automatic scroll reset on new queries.
 
 ---
 

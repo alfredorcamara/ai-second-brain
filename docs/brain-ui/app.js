@@ -2642,10 +2642,6 @@ if (typeof window !== 'undefined') {
         if (currentView === 'doc' && _currentFolderExplorerPath) {
             showGenericPage(_currentFolderExplorerPath);
         }
-        const card = document.getElementById('askBrainModalCard');
-        if (card) {
-            applyAskBrainExpandState(card.classList.contains('ask-expanded'));
-        }
     });
 }
 
@@ -14528,35 +14524,6 @@ let askBrainActiveCategory = 'all';
 let askBrainCachedSources = null;
 let askBrainCachedKey = '';
 const ASK_BRAIN_RECENTS_KEY = 'brain_ask_recent_queries';
-const ASK_BRAIN_EXPANDED_KEY = 'asb_ask_brain_expanded';
-
-function applyAskBrainExpandState(expanded) {
-    const card = document.getElementById('askBrainModalCard') || document.querySelector('#askBrainModal .ask-brain-modal-card');
-    const btn = document.getElementById('btnAskBrainExpand');
-    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
-    const isExp = !!expanded;
-    if (card) {
-        card.classList.toggle('ask-expanded', isExp);
-    }
-    if (btn) {
-        btn.classList.toggle('is-expanded', isExp);
-        btn.textContent = isExp
-            ? (isEn ? '🗗 Collapse' : '🗗 Reduzir')
-            : (isEn ? '⛶ Expand' : '⛶ Expandir');
-        btn.title = isExp
-            ? (isEn ? 'Restore standard responsive size' : 'Restaurar tamanho responsivo padrão')
-            : (isEn ? 'Expand modal to full-focus reading view' : 'Expandir modal em modo foco amplo');
-    }
-}
-
-function toggleAskBrainExpand() {
-    const card = document.getElementById('askBrainModalCard') || document.querySelector('#askBrainModal .ask-brain-modal-card');
-    const nextExpanded = !(card && card.classList.contains('ask-expanded'));
-    try {
-        localStorage.setItem(ASK_BRAIN_EXPANDED_KEY, nextExpanded ? '1' : '0');
-    } catch (_) {}
-    applyAskBrainExpandState(nextExpanded);
-}
 
 const ASK_BRAIN_LOADING_MESSAGES = [
     { title: 'Varrendo sinapses do cérebro...', sub: 'Recuperando contratos, ADRs e regras determinísticas' },
@@ -14641,13 +14608,6 @@ function openAskBrainModal(initialQuery = '') {
 
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
-
-    // Restaura preferência salva de tamanho (Padrão Responsivo vs. Expandido)
-    try {
-        applyAskBrainExpandState(localStorage.getItem(ASK_BRAIN_EXPANDED_KEY) === '1');
-    } catch (_) {
-        applyAskBrainExpandState(false);
-    }
 
     // Popula select de escopo com projetos do vault se não populado
     const scopeSelect = document.getElementById('askBrainScopeSelect');
@@ -14877,11 +14837,13 @@ async function submitAskBrainQuery(options = {}) {
     const loadingState = document.getElementById('askBrainLoadingState');
     const resultsState = document.getElementById('askBrainResultsState');
     const submitBtn = document.getElementById('btnAskBrainSubmit');
+    const bodyEl = document.getElementById('askBrainBody');
 
     if (emptyState) emptyState.style.display = 'none';
     if (resultsState) resultsState.style.display = 'none';
     if (loadingState) loadingState.style.display = 'block';
     if (submitBtn) submitBtn.disabled = true;
+    if (bodyEl) bodyEl.scrollTop = 0;
 
     // Salva no histórico de buscas recentes da sessão
     saveAskBrainRecent(query);
@@ -15019,10 +14981,12 @@ async function submitAskBrainQuery(options = {}) {
 
         if (loadingState) loadingState.style.display = 'none';
         if (resultsState) resultsState.style.display = 'block';
+        if (bodyEl) bodyEl.scrollTop = 0;
     } catch (err) {
         if (askBrainLoadingInterval) clearInterval(askBrainLoadingInterval);
         if (loadingState) loadingState.style.display = 'none';
         if (resultsState) resultsState.style.display = 'block';
+        if (bodyEl) bodyEl.scrollTop = 0;
 
         const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
         const preservedSources = Array.isArray(err.partialSources) && err.partialSources.length > 0
@@ -15683,7 +15647,6 @@ function renderChangelogFallback() {
 
 window.openAskBrainModal = openAskBrainModal;
 window.closeAskBrainModal = closeAskBrainModal;
-window.toggleAskBrainExpand = toggleAskBrainExpand;
 window.handleAskBrainBackdrop = handleAskBrainBackdrop;
 window.openAskBrainHelpModal = openAskBrainHelpModal;
 window.closeAskBrainHelpModal = closeAskBrainHelpModal;

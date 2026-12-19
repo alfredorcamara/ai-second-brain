@@ -19,11 +19,10 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
   - Roteamento nativo inteligente: `projects` → *Visão Geral*, `projects/<nome>` → *Workspace do Projeto*, `projects/<nome>/RESEARCH` → aba *🔬 Research Lab* e `projects/<nome>/MEMORY` → aba *💾 Memória & Saúde*.
   - Novo **Explorador Contextual de Pasta** separando **Subpastas** de **Arquivos diretos**, com botão **`← Voltar para <último arquivo lido>`** e destaque roxo **`👁️ Lido agora`** / **`👁️ Contém arquivo atual`** para zero perda de contexto.
 
-### 🧠 Modal "Pergunte ao Cérebro" Fluido, Grid 2 Colunas & Modo Foco (`⛶ Expandir`)
-- **Dimensionamento Fluido por Viewport (`docs/brain-ui/style.css`, `index.html`, `app.js`)**:
-  - Escala responsiva automática `clamp(820px, 74vw, 1140px)` × `min(88dvh, 940px)` em monitores grandes, ajustando-se suavemente para notebooks `1366×768` / escala 125% (`min(980px, 92vw) × 90dvh`) e janelas estreitas (`96vw × 93dvh`).
-  - Resposta sintetizada em largura total (ideal para tabelas e código) + cards de *Fontes Citadas* em **grid simétrico de 2 colunas** (6 cards iniciais, colapsando para 1 coluna em telas `< 920px` ou resultado único).
-  - Novo botão **`⛶ Expandir / 🗗 Reduzir`** (`min(1680px, 94vw) × 92dvh`) bilíngue (`PT | EN`) com preferência persistida em `localStorage` (`asb_ask_brain_expanded`).
+### 🧠 Modal "Pergunte ao Cérebro" Amplo, Proporcional & Grid 2 Colunas
+- **Dimensionamento Único Amplo e Alto por Viewport (`docs/brain-ui/style.css`, `index.html`, `app.js`)**:
+  - Proporção harmônica unificada `min(1280px, 90vw)` × `min(86dvh, 900px)` já na abertura (sem achatamento e sem salto de layout quando a resposta chega), adaptando-se automaticamente para notebooks `1366×768` / escala 125% (`min(1180px, 94vw) × 90dvh`) e telas estreitas (`96vw × 92dvh`).
+  - Resposta sintetizada em largura total (ideal para tabelas e código) + cards de *Fontes Citadas* em **grid simétrico de 2 colunas** (6 cards iniciais, colapsando para 1 coluna em telas `≤ 1080px` ou resultado único) e reset automático de rolagem a cada nova consulta.
 
 ---
 

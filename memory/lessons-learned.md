@@ -71,7 +71,7 @@
 - **Padrão Correto**:
   1. **Topbar Blindada + Colapso `•••`**: Sempre combinar `.breadcrumbs { flex: 1; min-width: 0 }`, `.topbar-actions { flex-shrink: 0 }`, itens `white-space: nowrap`, raiz compacta `🧠` em subpáginas e menu `•••` hierárquico com selo explícito de destino (`Painel`, `Projeto`, `Research Lab`, `Pasta`).
   2. **Exact-Match Antes de Fuzzy-Match em Navegação**: Em `navigateTo(path)`, nunca permitir que um prefixo de diretório (`path + '/'`) caia em `_fuzzyFindFile()`. Rotear pastas estruturais (`projects/<nome>`, `RESEARCH`, `MEMORY`) para suas abas nativas do Cockpit e subpastas de documentos para um **Explorador de Pasta** com botão `← Voltar para <último arquivo>` e destaque `👁️ Lido agora`.
-  3. **Modais de Leitura Fluidos**: Usar `width: min(clamp(820px, 74vw, 1140px), 95vw)` + `dvh` com breakpoints dedicados para notebooks (`1366×768` / escala 125%) e toggle `⛶ Expandir / 🗗 Reduzir` persistido em `localStorage`.
+  3. **Modais de Leitura Proporcionais (`vw` + `dvh` unificados)**: Evitar combinar larguras amplas (`1140px+`) com `min-height` baixo (`480px`), pois gera aspecto achatado (`> 2.3:1`) no estado vazio e salto de altura ao carregar resultados. Abrir diretamente em proporção equilibrada (`width: min(1280px, 90vw)` × `height: min(86dvh, 900px)`, com `margin: auto` para centralizar estados vazios/loading dentro de `flex-direction: column`) e breakpoints dedicados para notebooks (`1366×768` / escala 125%).
 
 ---
 
