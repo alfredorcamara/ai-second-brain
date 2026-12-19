@@ -3787,7 +3787,7 @@
     <!-- Modal: Pergunte ao Cérebro (Ask the Brain — Q&A Semântico & Citações) -->
     <div id="askBrainModal" class="ask-brain-modal-backdrop" style="display: none;"
         onclick="handleAskBrainBackdrop(event)">
-        <div class="ask-brain-modal-card" role="dialog" aria-modal="true" aria-labelledby="askBrainTitle">
+        <div id="askBrainModalCard" class="ask-brain-modal-card" role="dialog" aria-modal="true" aria-labelledby="askBrainTitle">
             <div class="ask-brain-header">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <span class="ask-brain-badge">AI VAULT Q&amp;A</span>
@@ -3799,6 +3799,10 @@
                         title="Entenda a inteligência do ranking e arquitetura RAG">
                         <span class="ask-help-qmark">?</span>
                         <span>Como Funciona</span>
+                    </button>
+                    <button type="button" id="btnAskBrainExpand" class="ask-brain-expand-btn"
+                        onclick="toggleAskBrainExpand()" title="Expandir modal em modo foco amplo">
+                        ⛶ Expandir
                     </button>
                     <span class="ask-brain-shortcut-hint">ESC para fechar</span>
                     <button type="button" class="ask-brain-close-btn" onclick="closeAskBrainModal()"

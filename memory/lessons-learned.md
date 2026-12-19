@@ -66,6 +66,13 @@
   2. **Auto-Cura Segura em Tempo Real (`scripts/project-healer.js`)**: Normalizar apenas casos 100% determinísticos (rename em 2 passos no Windows com guarda anti-conflito + reescrita de links preservando blocos fenced ```` ``` ```` e código inline `` `...` ``), com trava de reentrância (`isHealingWatcher`) e ignorando arquivos `.__heal_` no `server.js`. Nunca apagar links para caminhos inexistentes — reportá-los com sugestões e instruções estruturadas para o agente de IA.
   3. **Sincronia de Refactors com o Doctor**: Sempre que remover um elemento/ID monitorado em `docs/brain-ui/index.html`, atualizar no mesmo commit `scripts/doctor.js` e `scripts/sync-version.js`.
 
+### Lição: Breadcrumbs Profundos (`•••`), Bloqueio de Fuzzy-Match em Pastas e Modais Fluidos (`clamp` + `dvh`)
+- **Contexto**: Em caminhos profundos (7+ segmentos como `projects/<proj>/RESEARCH/<slug>/knowledge/<doc>.md`), breadcrumbs sem `white-space: nowrap` e `.breadcrumbs` sem `min-width: 0` quebravam em 2 linhas e empurravam `.topbar-actions` para fora do monitor. Além disso, ao clicar em uma pasta no breadcrumb, `navigateTo(folderPath)` chamava `VAULT.getFile(folderPath)` → `_fuzzyFindFile()`, abrindo silenciosamente o 1º arquivo `.md` da pasta e desorientando o usuário. Por fim, modais de leitura densa travados em `780px` ficavam subdimensionados em monitores Full HD/QHD.
+- **Padrão Correto**:
+  1. **Topbar Blindada + Colapso `•••`**: Sempre combinar `.breadcrumbs { flex: 1; min-width: 0 }`, `.topbar-actions { flex-shrink: 0 }`, itens `white-space: nowrap`, raiz compacta `🧠` em subpáginas e menu `•••` hierárquico com selo explícito de destino (`Painel`, `Projeto`, `Research Lab`, `Pasta`).
+  2. **Exact-Match Antes de Fuzzy-Match em Navegação**: Em `navigateTo(path)`, nunca permitir que um prefixo de diretório (`path + '/'`) caia em `_fuzzyFindFile()`. Rotear pastas estruturais (`projects/<nome>`, `RESEARCH`, `MEMORY`) para suas abas nativas do Cockpit e subpastas de documentos para um **Explorador de Pasta** com botão `← Voltar para <último arquivo>` e destaque `👁️ Lido agora`.
+  3. **Modais de Leitura Fluidos**: Usar `width: min(clamp(820px, 74vw, 1140px), 95vw)` + `dvh` com breakpoints dedicados para notebooks (`1366×768` / escala 125%) e toggle `⛶ Expandir / 🗗 Reduzir` persistido em `localStorage`.
+
 ---
 
 ## 🗄️ Arquivo de Lições Específicas

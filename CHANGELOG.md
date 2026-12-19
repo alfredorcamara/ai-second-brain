@@ -7,6 +7,26 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.3] — 2026-12-19
+
+### 🧭 Topbar Breadcrumbs Inteligentes (`•••`) & Explorador Contextual de Pastas
+- **Breadcrumbs em Linha Única Absoluta (Padrão Notion / Linear / GitHub — `docs/brain-ui/app.js`, `style.css`)**:
+  - Eliminada a quebra vertical em 2 linhas e blindados os botões de ação da direita (`flex-shrink: 0` + `.breadcrumbs { min-width: 0 }`).
+  - Raiz compacta **`🧠`** ao navegar em subpáginas, destaque do **nome do projeto** como âncora principal, prioridade de largura para o documento ativo (`clamp(160px, 28vw, 440px)`), botão discreto **`📋`** para copiar o caminho relativo e colapso responsivo ao vivo (`resize` + `cockpit:langchange`).
+  - Menu flutuante **`•••`** com indentação hierárquica em árvore e selo de destino (`Painel`, `Projeto`, `Research Lab`, `Memória`, `Pasta`).
+- **Correção de Fuzzy-Match em Pastas & Novo Explorador de Pasta (`navigateTo`, `showGenericPage`)**:
+  - Corrigido bug em que clicar em uma pasta no breadcrumb caía em `_fuzzyFindFile()` e abria aleatoriamente o 1º arquivo `.md` da pasta.
+  - Roteamento nativo inteligente: `projects` → *Visão Geral*, `projects/<nome>` → *Workspace do Projeto*, `projects/<nome>/RESEARCH` → aba *🔬 Research Lab* e `projects/<nome>/MEMORY` → aba *💾 Memória & Saúde*.
+  - Novo **Explorador Contextual de Pasta** separando **Subpastas** de **Arquivos diretos**, com botão **`← Voltar para <último arquivo lido>`** e destaque roxo **`👁️ Lido agora`** / **`👁️ Contém arquivo atual`** para zero perda de contexto.
+
+### 🧠 Modal "Pergunte ao Cérebro" Fluido, Grid 2 Colunas & Modo Foco (`⛶ Expandir`)
+- **Dimensionamento Fluido por Viewport (`docs/brain-ui/style.css`, `index.html`, `app.js`)**:
+  - Escala responsiva automática `clamp(820px, 74vw, 1140px)` × `min(88dvh, 940px)` em monitores grandes, ajustando-se suavemente para notebooks `1366×768` / escala 125% (`min(980px, 92vw) × 90dvh`) e janelas estreitas (`96vw × 93dvh`).
+  - Resposta sintetizada em largura total (ideal para tabelas e código) + cards de *Fontes Citadas* em **grid simétrico de 2 colunas** (6 cards iniciais, colapsando para 1 coluna em telas `< 920px` ou resultado único).
+  - Novo botão **`⛶ Expandir / 🗗 Reduzir`** (`min(1680px, 94vw) × 92dvh`) bilíngue (`PT | EN`) com preferência persistida em `localStorage` (`asb_ask_brain_expanded`).
+
+---
+
 ## [1.7.2] — 2026-12-18
 
 ### 🧠 Pergunte ao Cérebro — Diagnóstico JEV, Relógio Orbital SVG & Retomada da Etapa 2 (ADR-G014)

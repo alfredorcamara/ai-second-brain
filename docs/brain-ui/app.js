@@ -1872,17 +1872,92 @@ function navigateTo(path) {
         return;
     }
 
-    // 1. Fetch from Dynamic Vault
-    if (window.VAULT) {
-        const file = window.VAULT.getFile(path);
-        if (file) {
-            showDynamicDocument(file);
+    if (typeof path === 'string' && path.startsWith('workspace:')) {
+        const wsParts = path.split(':');
+        const projName = wsParts[1];
+        const tabId = wsParts[2] || null;
+        if (projName && typeof openProjectWorkspace === 'function') {
+            openProjectWorkspace(projName).then(() => {
+                if (tabId && typeof switchProjectTab === 'function') {
+                    switchProjectTab(tabId);
+                }
+            }).catch(() => {});
             return;
         }
     }
 
-    // 2. Folder/Category Index page listing child files
-    showGenericPage(path);
+    // 1. Exact File Lookup first (NUNCA faz fuzzy match em caminho de pasta!)
+    const normNavPath = String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const normNavLower = normNavPath.toLowerCase();
+
+    if (window.VAULT) {
+        const byPath = window.VAULT.filesByPath;
+        const byId = window.VAULT.filesById;
+        const exactFile = (byPath && (
+            byPath.get(normNavPath) ||
+            byPath.get(normNavLower) ||
+            byPath.get(normNavPath + '.md') ||
+            byPath.get(normNavLower + '.md')
+        )) || (byId && byId.get(path));
+
+        if (exactFile) {
+            showDynamicDocument(exactFile);
+            return;
+        }
+    }
+
+    // 2. Roteamento Inteligente de Pastas Estruturais (abre a tela nativa correspondente do Cockpit)
+    if (normNavLower === 'projects') {
+        showDashboard();
+        return;
+    }
+
+    const projRootMatch = /^projects\/([^/]+)$/i.exec(normNavPath);
+    if (projRootMatch && typeof openProjectWorkspace === 'function') {
+        openProjectWorkspace(projRootMatch[1]).catch(() => {});
+        return;
+    }
+
+    const projResearchMatch = /^projects\/([^/]+)\/research$/i.exec(normNavPath);
+    if (projResearchMatch && typeof openProjectWorkspace === 'function') {
+        openProjectWorkspace(projResearchMatch[1]).then(() => {
+            if (typeof switchProjectTab === 'function') switchProjectTab('research');
+        }).catch(() => {});
+        return;
+    }
+
+    const projMemoryMatch = /^projects\/([^/]+)\/memory$/i.exec(normNavPath);
+    if (projMemoryMatch && typeof openProjectWorkspace === 'function') {
+        openProjectWorkspace(projMemoryMatch[1]).then(() => {
+            if (typeof switchProjectTab === 'function') switchProjectTab('memory');
+        }).catch(() => {});
+        return;
+    }
+
+    // 3. Verifica se é uma pasta real do Vault (impede que _fuzzyFindFile abra o 1º arquivo aleatório da pasta)
+    const allVaultFiles = (window.VAULT && window.VAULT.data && window.VAULT.data.files) || [];
+    const folderPrefix = normNavLower + '/';
+    const isVaultFolder = allVaultFiles.some(f => {
+        const fp = String(f.path || '').replace(/\\/g, '/').toLowerCase();
+        return fp.startsWith(folderPrefix) || String(f.category || '').toLowerCase() === normNavLower;
+    });
+
+    if (isVaultFolder) {
+        showGenericPage(normNavPath);
+        return;
+    }
+
+    // 4. Fallback fuzzy apenas para wikilinks soltos que não correspondem a nenhuma pasta
+    if (window.VAULT) {
+        const fuzzyFile = window.VAULT.getFile(path);
+        if (fuzzyFile) {
+            showDynamicDocument(fuzzyFile);
+            return;
+        }
+    }
+
+    // 5. Página exploradora de pasta / seção
+    showGenericPage(normNavPath || path);
 }
 
 function showDashboard() {
@@ -2034,8 +2109,15 @@ function scrollToDocCap(capId, event) {
     }
 }
 
+let _lastOpenedDocPath = '';
+let _currentFolderExplorerPath = '';
+
 function showDynamicDocument(file) {
     currentView = 'doc';
+    _currentFolderExplorerPath = '';
+    if (file && file.path) {
+        _lastOpenedDocPath = String(file.path).replace(/\\/g, '/');
+    }
     document.getElementById('dashboardOverlay')?.classList.remove('active');
     document.getElementById('graphView')?.classList.remove('active');
     document.getElementById('docView')?.classList.add('active');
@@ -2091,30 +2173,167 @@ function showGenericPage(path) {
     document.getElementById('usageView')?.classList.remove('active');
     document.getElementById('viewToggle')?.classList.remove('active');
 
-    const parts = path.split('/');
-    const name = parts[parts.length - 1];
-    const childFiles = getItemsForPath(path);
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const cleanPath = String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    _currentFolderExplorerPath = cleanPath;
+    const cleanLower = cleanPath.toLowerCase();
+    const parts = cleanPath.split('/').filter(Boolean);
+    const name = parts[parts.length - 1] || cleanPath;
+    const folderIcon = getBreadcrumbSegmentIcon(name, cleanPath);
+
+    // Separa subpastas diretas vs. arquivos diretos desta pasta
+    const allFiles = (window.VAULT && window.VAULT.data && window.VAULT.data.files) || [];
+    const prefix = cleanLower ? cleanLower + '/' : '';
+    const subfolderMap = new Map();
+    const directFiles = [];
+
+    allFiles.forEach((f) => {
+        const fp = String(f.path || '').replace(/\\/g, '/');
+        const fpLower = fp.toLowerCase();
+        if (cleanLower && fpLower.startsWith(prefix)) {
+            const rel = fp.slice(prefix.length);
+            const slashIdx = rel.indexOf('/');
+            if (slashIdx === -1) {
+                directFiles.push(f);
+            } else {
+                const subName = rel.slice(0, slashIdx);
+                const subKey = subName.toLowerCase();
+                if (!subfolderMap.has(subKey)) {
+                    subfolderMap.set(subKey, {
+                        name: subName,
+                        path: `${cleanPath}/${subName}`,
+                        count: 0,
+                        containsLastRead: false
+                    });
+                }
+                const entry = subfolderMap.get(subKey);
+                entry.count++;
+                if (_lastOpenedDocPath && _lastOpenedDocPath.toLowerCase() === fpLower) {
+                    entry.containsLastRead = true;
+                }
+            }
+        } else if (String(f.category || '').toLowerCase() === cleanLower) {
+            directFiles.push(f);
+        }
+    });
+
+    const subfolders = Array.from(subfolderMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+    directFiles.sort((a, b) => String(a.path || '').localeCompare(String(b.path || '')));
+
+    // Fallback caso venha de seção virtual
+    if (subfolders.length === 0 && directFiles.length === 0) {
+        const fallbackItems = getItemsForPath(cleanPath);
+        fallbackItems.forEach(item => {
+            directFiles.push({
+                path: item.path,
+                title: item.label || item.title || item.name,
+                icon: item.icon || '📄',
+                size: item.size || 0
+            });
+        });
+    }
+
+    // Ações contextuais no topo do explorador de pasta (só mostra 'Voltar' se o arquivo ainda existir no Vault)
+    const actionBtns = [];
+    const lastDocStillExists = _lastOpenedDocPath && (
+        !window.VAULT ||
+        !window.VAULT.filesByPath ||
+        window.VAULT.filesByPath.has(_lastOpenedDocPath) ||
+        window.VAULT.filesByPath.has(_lastOpenedDocPath.toLowerCase())
+    );
+    if (lastDocStillExists) {
+        const prevFileName = _lastOpenedDocPath.split('/').pop();
+        actionBtns.push(`
+            <button type="button" class="folder-explorer-btn is-back" data-bc-path="${escapeBreadcrumbAttr(_lastOpenedDocPath)}" onclick="navigateFromBreadcrumb(this)" title="${escapeBreadcrumbAttr(_lastOpenedDocPath)}">
+                <span>←</span>
+                <span>${isEn ? 'Back to' : 'Voltar para'} <strong>${escapeBreadcrumbAttr(prevFileName)}</strong></span>
+            </button>
+        `);
+    }
+
+    const projMatch = /^projects\/([^/]+)(?:\/(research))?/i.exec(cleanPath);
+    if (projMatch) {
+        const projName = projMatch[1];
+        const isInsideResearch = Boolean(projMatch[2]);
+        if (isInsideResearch) {
+            actionBtns.push(`
+                <button type="button" class="folder-explorer-btn" data-bc-path="${escapeBreadcrumbAttr(`workspace:${projName}:research`)}" onclick="navigateFromBreadcrumb(this)">
+                    <span>🔬</span>
+                    <span>${isEn ? 'Open Research Lab' : 'Abrir Research Lab'}</span>
+                </button>
+            `);
+        } else {
+            actionBtns.push(`
+                <button type="button" class="folder-explorer-btn" data-bc-path="${escapeBreadcrumbAttr(`workspace:${projName}`)}" onclick="navigateFromBreadcrumb(this)">
+                    <span>🚀</span>
+                    <span>${isEn ? 'Project Workspace' : 'Painel do Projeto'}</span>
+                </button>
+            `);
+        }
+    }
+
+    const totalNestedCount = directFiles.length + subfolders.reduce((acc, s) => acc + s.count, 0);
+    const summaryLabel = isEn
+        ? `${subfolders.length} subfolder(s) · ${directFiles.length} direct file(s) (${totalNestedCount} total)`
+        : `${subfolders.length} subpasta(s) · ${directFiles.length} arquivo(s) direto(s) (${totalNestedCount} no total)`;
+
+    const subfoldersHtml = subfolders.length > 0 ? `
+        <div class="folder-section-heading">📂 ${isEn ? 'Subfolders' : 'Subpastas'} (${subfolders.length})</div>
+        <div class="folder-cards-grid">
+            ${subfolders.map((sf) => {
+                const sfIcon = getBreadcrumbSegmentIcon(sf.name, sf.path);
+                return `
+                    <div class="folder-item-card is-subfolder ${sf.containsLastRead ? 'is-last-read' : ''}" data-bc-path="${escapeBreadcrumbAttr(sf.path)}" onclick="navigateFromBreadcrumb(this)">
+                        <div class="folder-item-top">
+                            <div class="folder-item-title">${sfIcon} ${escapeBreadcrumbAttr(sf.name)}</div>
+                            ${sf.containsLastRead
+                                ? `<span class="folder-item-pill">👁️ ${isEn ? 'Current branch' : 'Contém arquivo atual'}</span>`
+                                : `<span class="folder-item-meta">${sf.count} ${isEn ? 'files' : 'arquivos'} →</span>`}
+                        </div>
+                        <div class="folder-item-meta">${escapeBreadcrumbAttr(sf.path)}/</div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    ` : '';
+
+    const filesHtml = directFiles.length > 0 ? `
+        <div class="folder-section-heading">📄 ${isEn ? 'Markdown Files in this Folder' : 'Arquivos Markdown nesta Pasta'} (${directFiles.length})</div>
+        <div class="folder-cards-grid">
+            ${directFiles.map((item) => {
+                const itemPath = String(item.path || '').replace(/\\/g, '/');
+                const fileName = itemPath.split('/').pop();
+                const displayTitle = item.title || item.label || item.name || fileName;
+                const isLastRead = _lastOpenedDocPath && _lastOpenedDocPath.toLowerCase() === itemPath.toLowerCase();
+                return `
+                    <div class="folder-item-card ${isLastRead ? 'is-last-read' : ''}" data-bc-path="${escapeBreadcrumbAttr(itemPath)}" onclick="navigateFromBreadcrumb(this)">
+                        <div class="folder-item-top">
+                            <div class="folder-item-title">${item.icon || '📄'} ${escapeBreadcrumbAttr(displayTitle)}</div>
+                            ${isLastRead ? `<span class="folder-item-pill">👁️ ${isEn ? 'Just read' : 'Lido agora'}</span>` : ''}
+                        </div>
+                        <div class="folder-item-meta">${escapeBreadcrumbAttr(fileName)}</div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    ` : (subfolders.length === 0 ? `
+        <div style="padding: 24px; border-radius: 12px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.07); color: var(--text-tertiary); font-size: 13.5px;">
+            ${isEn ? 'No Markdown files found in this folder.' : 'Nenhum arquivo Markdown encontrado diretamente nesta pasta.'}
+        </div>
+    ` : '');
 
     const container = document.getElementById('docContainer');
     container.innerHTML = `
-        <div class="doc-meta">
-            <span class="doc-meta-item">📁 ${path}</span>
-            <span class="doc-meta-item">📊 ${childFiles.length} arquivos nesta pasta</span>
+        <div class="folder-explorer-hero">
+            <div class="folder-explorer-top">
+                <span class="folder-explorer-badge">📂 ${isEn ? 'Folder Explorer' : 'Explorador de Pasta'} · ${escapeBreadcrumbAttr(summaryLabel)}</span>
+                <div class="folder-explorer-actions">${actionBtns.join('')}</div>
+            </div>
+            <h1 class="folder-explorer-title"><span>${folderIcon}</span><span>${escapeBreadcrumbAttr(name)}</span></h1>
+            <div class="folder-explorer-path">${escapeBreadcrumbAttr(cleanPath)}/</div>
         </div>
-        <h1>${name}</h1>
-        <p style="color:var(--text-secondary); margin-bottom: 24px;">Arquivos Markdown descobertos dinamicamente nesta seção:</p>
-        
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px;">
-            ${childFiles.map(item => `
-                <div onclick="navigateTo('${item.path}')" 
-                     style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 18px; cursor: pointer; transition: all 0.2s;" 
-                     onmouseover="this.style.borderColor='var(--text-accent)'; this.style.transform='translateY(-2px)'" 
-                     onmouseout="this.style.borderColor='var(--border-color)'; this.style.transform='none'">
-                    <div style="font-size: 15px; font-weight: 600; color: #fff; margin-bottom: 6px;">${item.icon || '📄'} ${item.label || item.title || item.name}</div>
-                    <div style="font-size: 12px; color: var(--text-tertiary); font-family: var(--font-mono);">${item.path}</div>
-                </div>
-            `).join('')}
-        </div>
+        ${subfoldersHtml}
+        ${filesHtml}
     `;
 
     const breadcrumbs = [{ label: '🧠 Visão Geral', path: 'dashboard' }];
@@ -2124,6 +2343,8 @@ function showGenericPage(path) {
         breadcrumbs.push({ label: parts[i], path: accum });
     }
     updateBreadcrumbs(breadcrumbs);
+    const docViewEl = document.getElementById('docView');
+    if (docViewEl) docViewEl.scrollTop = 0;
 }
 
 function getItemsForPath(path) {
@@ -2156,17 +2377,261 @@ function getItemsForPath(path) {
     return [];
 }
 
+let _lastBreadcrumbItems = null;
+let _breadcrumbResizeTimer = null;
+
+function escapeBreadcrumbAttr(val) {
+    return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+function getBreadcrumbSegmentIcon(label, segPath) {
+    const clean = String(label || '').toLowerCase();
+    const p = String(segPath || '').toLowerCase();
+    if (clean === 'projects' || p === 'projects') return '📦';
+    if (clean === 'research' || p.endsWith('/research')) return '🔬';
+    if (clean === 'decisions' || p.endsWith('/decisions')) return '⚖️';
+    if (clean === 'memory' || p.endsWith('/memory')) return '💾';
+    if (clean === 'knowledge') return '📘';
+    if (clean === 'actionable') return '🛠️';
+    if (clean === 'docs') return '📖';
+    return '📁';
+}
+
+function getBreadcrumbDestinationKind(segPath, isEn) {
+    const p = String(segPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (/^projects$/i.test(p)) return isEn ? 'Dashboard' : 'Painel';
+    if (/^projects\/[^/]+$/i.test(p)) return isEn ? 'Project' : 'Projeto';
+    if (/^projects\/[^/]+\/research$/i.test(p)) return 'Research Lab';
+    if (/^projects\/[^/]+\/memory$/i.test(p)) return isEn ? 'Memory' : 'Memória';
+    return isEn ? 'Folder' : 'Pasta';
+}
+
+function closeBreadcrumbPopover() {
+    const pop = document.getElementById('breadcrumbPopover');
+    const btn = document.getElementById('breadcrumbEllipsisBtn');
+    if (pop) pop.classList.remove('open');
+    if (btn) {
+        btn.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function toggleBreadcrumbPopover(event) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+    }
+    const pop = document.getElementById('breadcrumbPopover');
+    const btn = document.getElementById('breadcrumbEllipsisBtn');
+    if (!pop || !btn) return;
+    const willOpen = !pop.classList.contains('open');
+    pop.classList.toggle('open', willOpen);
+    btn.classList.toggle('open', willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+}
+
+function navigateFromBreadcrumb(el, closePop = false) {
+    if (closePop) closeBreadcrumbPopover();
+    const targetPath = el && el.dataset ? el.dataset.bcPath : '';
+    if (targetPath) navigateTo(targetPath);
+}
+
+function copyBreadcrumbPath(btn) {
+    if (!btn || !btn.dataset || !btn.dataset.bcPath) return;
+    const targetPath = btn.dataset.bcPath;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    navigator.clipboard.writeText(targetPath).then(() => {
+        const prevHtml = btn.innerHTML;
+        btn.classList.add('copied');
+        btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+        setTimeout(() => {
+            btn.classList.remove('copied');
+            btn.innerHTML = prevHtml;
+        }, 1600);
+        if (typeof showSecondBrainToast === 'function') {
+            showSecondBrainToast(isEn ? `📋 Path copied: <code>${escapeBreadcrumbAttr(targetPath)}</code>` : `📋 Caminho copiado: <code>${escapeBreadcrumbAttr(targetPath)}</code>`);
+        }
+    }).catch(() => {});
+}
+
 function updateBreadcrumbs(items) {
     const el = document.getElementById('breadcrumbs');
-    if (!el) return;
-    el.innerHTML = items.map((item, i) => {
-        const isLast = i === items.length - 1;
-        return `
-            ${i > 0 ? '<span class="breadcrumb-separator">›</span>' : ''}
-            <span class="breadcrumb-item ${isLast ? 'active' : ''}"
-                  onclick="navigateTo('${item.path}')">${item.label}</span>
-        `;
-    }).join('');
+    if (!el || !Array.isArray(items) || items.length === 0) return;
+    _lastBreadcrumbItems = items;
+
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+
+    // Caso 1: Home / Dashboard (1 item)
+    if (items.length === 1) {
+        el.innerHTML = `<span class="breadcrumb-item active" title="${escapeBreadcrumbAttr(items[0].label)}">${escapeBreadcrumbAttr(items[0].label)}</span>`;
+        return;
+    }
+
+    const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1440;
+    const n = items.length;
+    const rootItem = items[0];
+    const lastItem = items[n - 1];
+
+    let anchorItem = null;
+    let parentItem = null;
+    let hiddenItems = [];
+    let middleVisible = [];
+
+    if (n <= 3 || (n === 4 && vw > 1100)) {
+        // Caminhos curtos: exibe todos os segmentos abertos em linha única
+        middleVisible = items.slice(1, n - 1);
+    } else if (vw <= 860) {
+        // Janela muito estreita: 🧠 › ••• › arquivo.md
+        hiddenItems = items.slice(1, n - 1);
+    } else if (items[1] && items[1].path === 'projects' && n >= 5) {
+        // Caminho profundo dentro de projeto: destaca o NOME DO PROJETO como âncora
+        anchorItem = items[2];
+        if (vw > 1240 && n >= 6) {
+            parentItem = items[n - 2];
+            hiddenItems = [items[1], ...items.slice(3, n - 2)];
+        } else {
+            hiddenItems = [items[1], ...items.slice(3, n - 1)];
+        }
+    } else {
+        // Outros caminhos profundos: destaca o 1º segmento como âncora
+        anchorItem = items[1];
+        if (vw > 1240 && n >= 5) {
+            parentItem = items[n - 2];
+            hiddenItems = items.slice(2, n - 2);
+        } else {
+            hiddenItems = items.slice(2, n - 1);
+        }
+    }
+
+    const sep = '<span class="breadcrumb-separator" aria-hidden="true">›</span>';
+    const partsHtml = [];
+
+    // 1. Raiz compacta (🧠)
+    partsHtml.push(
+        `<button type="button" class="breadcrumb-root-btn" data-bc-path="${escapeBreadcrumbAttr(rootItem.path)}" onclick="navigateFromBreadcrumb(this)" title="${isEn ? 'Back to Overview' : 'Voltar à Visão Geral'}" aria-label="${isEn ? 'Back to Overview' : 'Voltar à Visão Geral'}">🧠</button>`
+    );
+
+    // 2. Caminho curto sem colapso
+    if (middleVisible.length > 0) {
+        middleVisible.forEach((seg, idx) => {
+            const cls = idx === 0 ? 'breadcrumb-item is-anchor' : 'breadcrumb-item is-parent';
+            partsHtml.push(sep);
+            partsHtml.push(
+                `<span class="${cls}" data-bc-path="${escapeBreadcrumbAttr(seg.path)}" onclick="navigateFromBreadcrumb(this)" title="${escapeBreadcrumbAttr(seg.path)}">${escapeBreadcrumbAttr(seg.label)}</span>`
+            );
+        });
+    } else {
+        // 2a. Âncora principal (ex: nome do projeto)
+        if (anchorItem) {
+            partsHtml.push(sep);
+            partsHtml.push(
+                `<span class="breadcrumb-item is-anchor" data-bc-path="${escapeBreadcrumbAttr(anchorItem.path)}" onclick="navigateFromBreadcrumb(this)" title="${escapeBreadcrumbAttr(anchorItem.path)}">${escapeBreadcrumbAttr(anchorItem.label)}</span>`
+            );
+        }
+
+        // 2b. Menu Popover ••• com os diretórios intermediários colapsados (com indentação hierárquica e badge de destino)
+        if (hiddenItems.length > 0) {
+            const hiddenListHtml = hiddenItems.map((h, idx) => {
+                const icon = (/^projects\/[^/]+$/i.test(String(h.path || '')))
+                    ? '🚀'
+                    : getBreadcrumbSegmentIcon(h.label, h.path);
+                const kindLabel = getBreadcrumbDestinationKind(h.path, isEn);
+                const indentPx = 10 + Math.min(idx, 4) * 8;
+                return `
+                    <button type="button" class="breadcrumb-popover-item" style="padding-left:${indentPx}px;" data-bc-path="${escapeBreadcrumbAttr(h.path)}" onclick="navigateFromBreadcrumb(this, true)" title="${escapeBreadcrumbAttr(h.path)}">
+                        <span class="breadcrumb-popover-icon">${icon}</span>
+                        <span class="breadcrumb-popover-label">${escapeBreadcrumbAttr(h.label)}</span>
+                        <span class="breadcrumb-popover-kind">${escapeBreadcrumbAttr(kindLabel)}</span>
+                    </button>
+                `;
+            }).join('');
+
+            const hiddenTooltip = hiddenItems.map(h => h.label).join(' › ');
+            partsHtml.push(sep);
+            partsHtml.push(`
+                <span class="breadcrumb-ellipsis-wrap">
+                    <button type="button" id="breadcrumbEllipsisBtn" class="breadcrumb-ellipsis-btn" onclick="toggleBreadcrumbPopover(event)" aria-haspopup="true" aria-expanded="false" title="${escapeBreadcrumbAttr((isEn ? 'Intermediate folders: ' : 'Pastas intermediárias: ') + hiddenTooltip)}">•••</button>
+                    <div id="breadcrumbPopover" class="breadcrumb-popover" role="menu">
+                        <div class="breadcrumb-popover-header">${isEn ? 'Path Folders' : 'Pastas do Caminho'} (${hiddenItems.length})</div>
+                        ${hiddenListHtml}
+                    </div>
+                </span>
+            `);
+        }
+
+        // 2c. Pasta pai imediata (em telas largas)
+        if (parentItem) {
+            partsHtml.push(sep);
+            partsHtml.push(
+                `<span class="breadcrumb-item is-parent" data-bc-path="${escapeBreadcrumbAttr(parentItem.path)}" onclick="navigateFromBreadcrumb(this)" title="${escapeBreadcrumbAttr(parentItem.path)}">${escapeBreadcrumbAttr(parentItem.label)}</span>`
+            );
+        }
+    }
+
+    // 3. Item ativo (documento/visão atual — maior prioridade visual)
+    const isRealVaultPath = lastItem.path &&
+        !['dashboard', 'graph', 'solution-docs', 'ai-usage'].includes(lastItem.path) &&
+        !String(lastItem.path).startsWith('workspace:');
+
+    partsHtml.push(sep);
+    partsHtml.push(
+        `<span class="breadcrumb-item active" title="${escapeBreadcrumbAttr(isRealVaultPath ? lastItem.path : lastItem.label)}">${escapeBreadcrumbAttr(lastItem.label)}</span>`
+    );
+
+    // 4. Botão discreto de copiar caminho relativo completo (padrão GitHub / VS Code)
+    if (isRealVaultPath) {
+        partsHtml.push(`
+            <button type="button" class="breadcrumb-copy-btn" data-bc-path="${escapeBreadcrumbAttr(lastItem.path)}" onclick="copyBreadcrumbPath(this)" title="${escapeBreadcrumbAttr((isEn ? 'Copy path: ' : 'Copiar caminho: ') + lastItem.path)}" aria-label="${isEn ? 'Copy path' : 'Copiar caminho'}">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+            </button>
+        `);
+    }
+
+    el.innerHTML = partsHtml.join('');
+}
+
+if (typeof window !== 'undefined') {
+    window.toggleBreadcrumbPopover = toggleBreadcrumbPopover;
+    window.navigateFromBreadcrumb = navigateFromBreadcrumb;
+    window.copyBreadcrumbPath = copyBreadcrumbPath;
+
+    document.addEventListener('click', (e) => {
+        const wrap = e.target && e.target.closest ? e.target.closest('.breadcrumb-ellipsis-wrap') : null;
+        if (!wrap) closeBreadcrumbPopover();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeBreadcrumbPopover();
+    });
+
+    window.addEventListener('resize', () => {
+        if (!_lastBreadcrumbItems || _lastBreadcrumbItems.length <= 2) return;
+        clearTimeout(_breadcrumbResizeTimer);
+        _breadcrumbResizeTimer = setTimeout(() => {
+            updateBreadcrumbs(_lastBreadcrumbItems);
+        }, 140);
+    });
+
+    window.addEventListener('cockpit:langchange', () => {
+        if (_lastBreadcrumbItems && _lastBreadcrumbItems.length > 0) {
+            updateBreadcrumbs(_lastBreadcrumbItems);
+        }
+        if (currentView === 'doc' && _currentFolderExplorerPath) {
+            showGenericPage(_currentFolderExplorerPath);
+        }
+        const card = document.getElementById('askBrainModalCard');
+        if (card) {
+            applyAskBrainExpandState(card.classList.contains('ask-expanded'));
+        }
+    });
 }
 
 // ── Dynamic Graph Category & Color Customization Panel ─────────
@@ -14048,6 +14513,35 @@ let askBrainActiveCategory = 'all';
 let askBrainCachedSources = null;
 let askBrainCachedKey = '';
 const ASK_BRAIN_RECENTS_KEY = 'brain_ask_recent_queries';
+const ASK_BRAIN_EXPANDED_KEY = 'asb_ask_brain_expanded';
+
+function applyAskBrainExpandState(expanded) {
+    const card = document.getElementById('askBrainModalCard') || document.querySelector('#askBrainModal .ask-brain-modal-card');
+    const btn = document.getElementById('btnAskBrainExpand');
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const isExp = !!expanded;
+    if (card) {
+        card.classList.toggle('ask-expanded', isExp);
+    }
+    if (btn) {
+        btn.classList.toggle('is-expanded', isExp);
+        btn.textContent = isExp
+            ? (isEn ? '🗗 Collapse' : '🗗 Reduzir')
+            : (isEn ? '⛶ Expand' : '⛶ Expandir');
+        btn.title = isExp
+            ? (isEn ? 'Restore standard responsive size' : 'Restaurar tamanho responsivo padrão')
+            : (isEn ? 'Expand modal to full-focus reading view' : 'Expandir modal em modo foco amplo');
+    }
+}
+
+function toggleAskBrainExpand() {
+    const card = document.getElementById('askBrainModalCard') || document.querySelector('#askBrainModal .ask-brain-modal-card');
+    const nextExpanded = !(card && card.classList.contains('ask-expanded'));
+    try {
+        localStorage.setItem(ASK_BRAIN_EXPANDED_KEY, nextExpanded ? '1' : '0');
+    } catch (_) {}
+    applyAskBrainExpandState(nextExpanded);
+}
 
 const ASK_BRAIN_LOADING_MESSAGES = [
     { title: 'Varrendo sinapses do cérebro...', sub: 'Recuperando contratos, ADRs e regras determinísticas' },
@@ -14132,6 +14626,13 @@ function openAskBrainModal(initialQuery = '') {
 
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
+
+    // Restaura preferência salva de tamanho (Padrão Responsivo vs. Expandido)
+    try {
+        applyAskBrainExpandState(localStorage.getItem(ASK_BRAIN_EXPANDED_KEY) === '1');
+    } catch (_) {
+        applyAskBrainExpandState(false);
+    }
 
     // Popula select de escopo com projetos do vault se não populado
     const scopeSelect = document.getElementById('askBrainScopeSelect');
@@ -14286,7 +14787,7 @@ function renderAskBrainSourcesSection(sources, query, meta = {}) {
     if (sourcesList) {
         sourcesList.innerHTML = '';
         if (safeSources.length > 0) {
-            const initialVisible = 5;
+            const initialVisible = 6;
             const topSources = safeSources.slice(0, initialVisible);
             const extraSources = safeSources.slice(initialVisible);
 
@@ -14298,10 +14799,8 @@ function renderAskBrainSourcesSection(sources, query, meta = {}) {
             if (extraSources.length > 0) {
                 const extraContainer = document.createElement('div');
                 extraContainer.id = 'askSourcesExtraContainer';
+                extraContainer.className = 'ask-sources-extra-grid';
                 extraContainer.style.display = 'none';
-                extraContainer.style.flexDirection = 'column';
-                extraContainer.style.gap = '12px';
-                extraContainer.style.marginTop = '12px';
 
                 extraSources.forEach((src, idx) => {
                     const card = renderAskSourceCardElement(src, query, initialVisible + idx);
@@ -14320,7 +14819,7 @@ function renderAskBrainSourcesSection(sources, query, meta = {}) {
                 sourcesList.appendChild(toggleWrap);
             }
         } else {
-            sourcesList.innerHTML = `<div style="color: var(--text-tertiary); font-size: 13px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px;">${isEn ? 'No relevant documents found for the selected filters.' : 'Nenhum documento relevante encontrado para os filtros selecionados.'}</div>`;
+            sourcesList.innerHTML = `<div class="ask-sources-empty-msg" style="color: var(--text-tertiary); font-size: 13px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px;">${isEn ? 'No relevant documents found for the selected filters.' : 'Nenhum documento relevante encontrado para os filtros selecionados.'}</div>`;
         }
     }
 }
@@ -14762,20 +15261,21 @@ function toggleMoreAskSources(extraCount) {
     const extraContainer = document.getElementById('askSourcesExtraContainer');
     const btn = document.getElementById('btnToggleMoreSources');
     if (!extraContainer || !btn) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
 
     const isExpanded = extraContainer.style.display !== 'none';
     if (isExpanded) {
         extraContainer.style.display = 'none';
         btn.classList.remove('expanded');
         btn.innerHTML = `
-            <span>📄 Ver mais ${extraCount} fontes encontradas no cofre</span>
+            <span>📄 ${isEn ? `View ${extraCount} more sources found in vault` : `Ver mais ${extraCount} fontes encontradas no cofre`}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
         `;
     } else {
-        extraContainer.style.display = 'flex';
+        extraContainer.style.display = 'grid';
         btn.classList.add('expanded');
         btn.innerHTML = `
-            <span>🔼 Recolher fontes adicionais</span>
+            <span>🔼 ${isEn ? 'Collapse additional sources' : 'Recolher fontes adicionais'}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
         `;
     }
@@ -15167,6 +15667,7 @@ function renderChangelogFallback() {
 
 window.openAskBrainModal = openAskBrainModal;
 window.closeAskBrainModal = closeAskBrainModal;
+window.toggleAskBrainExpand = toggleAskBrainExpand;
 window.handleAskBrainBackdrop = handleAskBrainBackdrop;
 window.openAskBrainHelpModal = openAskBrainHelpModal;
 window.closeAskBrainHelpModal = closeAskBrainHelpModal;

@@ -7,6 +7,17 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.3] — 2026-12-19
+
+### 🧭 Topbar Breadcrumbs Inteligentes (`•••`) & Explorador Contextual de Pastas
+- **Breadcrumbs em Linha Única (`docs/brain-ui/app.js`, `style.css`)**: fim da quebra em 2 linhas e blindagem total dos botões da direita (`flex-shrink: 0`), raiz compacta **`🧠`**, âncora no nome do projeto, menu flutuante **`•••`** com indentação hierárquica e selo de destino (`Painel`, `Projeto`, `Research Lab`, `Pasta`) e botão **`📋`** de copiar caminho.
+- **Roteamento de Pastas & Explorador Contextual (`navigateTo`, `showGenericPage`)**: corrigido bug em que clicar em pastas abria o 1º `.md` via `_fuzzyFindFile()`; pastas estruturais abrem suas telas nativas no Cockpit e subpastas abrem o novo **Explorador de Pasta** com separação de subpastas/arquivos, botão **`← Voltar`** e destaque **`👁️ Lido agora`**.
+
+### 🧠 Modal "Pergunte ao Cérebro" Fluido, Grid 2 Colunas & Modo `⛶ Expandir`
+- Escala responsiva `clamp(820px, 74vw, 1140px)` × `88dvh` (com breakpoints para notebooks `1366×768` / 125%), fontes citadas em **grid de 2 colunas** e botão **`⛶ Expandir / 🗗 Reduzir`** persistido em `localStorage`.
+
+---
+
 ## [1.7.2] — 2026-12-18
 
 ### 🧠 Pergunte ao Cérebro — Diagnóstico JEV, Relógio Orbital SVG & Retomada da Etapa 2 (ADR-G014)
