@@ -134,3 +134,26 @@
 - **Rationale**: Eliminates manual wait-and-click friction on temporary limits (e.g. Groq TPM windows during Live Synthesis) while preserving saved files, visual predictability, and full safety against infinite loops or ghost retries.
 - **Details**: See `scripts/ai-error-decision-provider.js`, `scripts/test-ai-error-jev.js`, `docs/brain-ui/app.js`, and `docs/brain-ui/style.css`.
 
+## ADR-G015: Local Zero-Trust Hardening, Deterministic Proactive Governance & Anti-Poisoning Memory Quarantine
+- **Status**: Accepted
+- **Date**: 2026-12-20
+- **Description**: Evolution of AI Second Brain as developer memory and governance infrastructure (explicitly rejecting generic personal-assistant scope), structured around four pillars:
+  1. **Local Surface Hardening (`server.js`, `scripts/secret-sanitizer.js` & `scripts/brain-mcp.js`)**:
+     - HTTP listening restricted to local loopback (`127.0.0.1` / `::1`) with strict `Host` and `Origin` validation (defending against cross-site CSRF and DNS Rebinding), preserving seamless local and TeamViewer sessions.
+     - Ephemeral session token (`X-Brain-Token`) generated in memory on every server boot, injected exclusively into the local Cockpit and enforced across all mutating (`POST`) routes, with transparent token refresh on frontend restarts and a lightweight `/api/health` endpoint for `start-brain.bat` port reuse.
+     - Restriction of `/api/system/open-file` to files strictly inside `ROOT_DIR` or real roots of linked projects (`projects/`), enforcing a documentary extension allowlist (`.md`, `.txt`, `.json`) and blocking executables/scripts (`.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.msi`, `.lnk`).
+     - Mandatory secret sanitization, payload caps, and `[status: unreviewed]` provenance tagging on entries written via `log_dev_session` in MCP.
+  2. **Deterministic Proactive Governance Engine**:
+     - 100% rule-based deterministic execution (0ms network latency, zero tokens spent, zero npm dependencies), powered by Git telemetry and `projects/<name>/` contracts (**keeping `PROJECT.md` and `## Links & Governança` 100% read-only**).
+     - Dual delivery from a single canonical source: 1-click actionable cards in the Cockpit (via SSE) and direct injection into `get_project_context` in MCP (capped at the top 3 alerts per session, exposing structured metadata only and never raw external commit messages).
+     - Global default thresholds overridable per project exclusively in dedicated config (`brain.config.json` / `.brain-telemetry/`): `🟡 Warning` at 10 commits without updating `CURRENT_STATE.md` or 7 active days without a logged session; `🔴 Critical` at 25 commits or 21 days. Idle projects with zero new commits emit zero alerts.
+     - Local utility telemetry (resolved vs. dismissed with reason) and a master kill switch to pause the engine at any time.
+  3. **Correction-Driven Learning with Anti-Poisoning Memory Quarantine (`propose_lesson`)**:
+     - Structured channel for agents to propose lessons learned after developer corrections, operating strictly inside **quarantine** (`.brain-telemetry/quarantine/lessons/`): no agent or AI proposal enters `LESSONS_LEARNED.md` or is served back to agents prior to explicit human approval in the Cockpit.
+     - Mandatory provenance metadata (`authorType: human | agent | ai-draft`, `approvedAt`), deterministic prompt-injection pattern scanning, per-session proposal caps, explicit reference-data framing on MCP memory responses, and a local append-only audit log (`.brain-telemetry/audit.jsonl`).
+  4. **Deterministic BM25 Search + Bilingual Glossary (`scripts/brain-search.js`)**:
+     - Upgrade of the text retrieval engine to pure-JavaScript BM25 ranking combined with PT ⇄ EN technical synonym expansion derived from the vault glossary, maintaining universal compatibility with providers lacking embeddings APIs (such as Groq Cloud and Anthropic) and zero external dependencies. Vector indices remain an optional future layer strictly derived/rebuildable in cache.
+- **Rationale**: Captures real proactive governance, continuous learning, and contextual retrieval gains without diluting the platform's IDE-agnostic positioning while closing critical local attack vectors and persistent cross-session context poisoning risks.
+- **Details**: See `server.js`, `scripts/secret-sanitizer.js`, `scripts/brain-mcp.js`, `docs/brain-ui/app.js`, and `scripts/test-security.js`.
+
+
