@@ -13,6 +13,17 @@ const path = require('path');
 const usageLedger = require('./usage-ledger');
 const { scanVault } = require('./scan-vault');
 const aiGateway = require('./ai-gateway');
+const bm25 = require('./bm25-bilingual');
+
+function stripUnreviewedMarkdown(markdown) {
+    if (!markdown || !/\[status:\s*unreviewed\]/i.test(markdown)) return markdown || '';
+    const sections = String(markdown).split(/(?=^##\s+)/m);
+    const hadH2 = sections.some(sec => /^##\s+/.test(sec));
+    const kept = sections.filter(sec => !/^##\s+[^\r\n]*\[status:\s*unreviewed\]/i.test(sec));
+    const hasRemainingH2 = kept.some(sec => /^##\s+/.test(sec));
+    if (hadH2 && !hasRemainingH2) return '';
+    return kept.join('').trim();
+}
 
 // Stopwords básicas em Português e Inglês para filtrar da query
 const STOP_WORDS = new Set([
@@ -35,110 +46,23 @@ function normalizeText(text) {
         .trim();
 }
 
-function extractKeywords(query) {
-    const normalized = normalizeText(query);
-    const tokens = normalized.split(/\s+/).filter(t => t.length > 2);
-    const filtered = tokens.filter(t => !STOP_WORDS.has(t));
-
-    // Palavras comuns de consulta técnica que têm baixa especificidade
-    const genericVerbs = new Set(['decidido', 'definido', 'feito', 'escolhido', 'criado', 'adotado', 'projeto', 'sistema', 'regras', 'sobre']);
-
-    // Ordena: termos com traços/números (ex: adr-g008, fastify-v4) primeiro, depois por comprimento decrescente
-    return filtered.sort((a, b) => {
-        const aSpecial = /[\d-]/.test(a);
-        const bSpecial = /[\d-]/.test(b);
-        if (aSpecial && !bSpecial) return -1;
-        if (!aSpecial && bSpecial) return 1;
-
-        const aGeneric = genericVerbs.has(a);
-        const bGeneric = genericVerbs.has(b);
-        if (aGeneric && !bGeneric) return 1;
-        if (!aGeneric && bGeneric) return -1;
-
-        return b.length - a.length;
-    });
+function extractKeywords(query, options = {}) {
+    const { expandedTerms } = bm25.expandQueryTerms(query, options);
+    return expandedTerms.map(e => e.term);
 }
 
 /**
  * Extrai o trecho mais relevante de um arquivo em torno das palavras-chave encontradas.
  * Prioriza seções iniciadas por headers Markdown (## Título).
  */
-function extractBestSnippet(content, keywords, query, maxLength = 1400) {
+function extractBestSnippet(content, keywords, query, maxLength = 1400, options = {}) {
     if (!content) return '';
-    const cleanContent = content.replace(/\r\n/g, '\n');
-    const normalizedContent = normalizeText(cleanContent);
-    const lines = cleanContent.split('\n');
-
-    // 1. Tenta encontrar se alguma palavra-chave específica ou a query aparece em um Header Markdown (#, ##, ###)
-    let headerMatchLine = -1;
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (/^#{1,4}\s+/.test(line)) {
-            const normLine = normalizeText(line);
-            for (const kw of keywords) {
-                if (normLine.includes(kw)) {
-                    headerMatchLine = i;
-                    break;
-                }
-            }
-            if (headerMatchLine !== -1) break;
-        }
-    }
-
-    if (headerMatchLine !== -1) {
-        // Pega a partir do header até atingir o limite de caracteres
-        const subLines = lines.slice(headerMatchLine);
-        let snippet = subLines.join('\n').slice(0, maxLength).trim();
-        if (snippet.length >= maxLength) snippet += '...';
-        return cleanSnippetFormatting(snippet);
-    }
-
-    // 2. Tenta correspondência da frase exata
-    const normQuery = normalizeText(query);
-    let matchIndex = normQuery.length > 4 ? normalizedContent.indexOf(normQuery) : -1;
-
-    // 3. Se não achou a frase exata, procura a palavra-chave mais específica
-    if (matchIndex === -1 && keywords.length > 0) {
-        for (const kw of keywords) {
-            const idx = normalizedContent.indexOf(kw);
-            if (idx !== -1) {
-                matchIndex = idx;
-                break;
-            }
-        }
-    }
-
-    if (matchIndex === -1) {
-        // Fallback: primeiros parágrafos do documento
-        const introLines = lines.filter(l => l.trim() && !l.startsWith('# ')).slice(0, 8);
-        const snippet = introLines.join('\n').slice(0, maxLength);
-        return snippet + (snippet.length >= maxLength ? '...' : '');
-    }
-
-    // Calcula janela ao redor do match
-    const half = Math.floor(maxLength * 0.35); // Dá mais espaço para o texto posterior
-    let start = Math.max(0, matchIndex - half);
-    let end = Math.min(cleanContent.length, matchIndex + (maxLength - half));
-
-    // Ajusta para início de linha anterior para não cortar no meio da frase
-    if (start > 0) {
-        const prevBreak = cleanContent.lastIndexOf('\n', start);
-        if (prevBreak !== -1 && prevBreak > start - 80) {
-            start = prevBreak + 1;
-        }
-    }
-    if (end < cleanContent.length) {
-        const nextBreak = cleanContent.indexOf('\n', end);
-        if (nextBreak !== -1 && nextBreak < end + 80) {
-            end = nextBreak;
-        }
-    }
-
-    let snippet = cleanContent.slice(start, end).trim();
-    if (start > 0) snippet = '...' + snippet;
-    if (end < cleanContent.length) snippet = snippet + '...';
-
-    return cleanSnippetFormatting(snippet);
+    const sectionSnippet = bm25.extractBestSectionBm25(content, query || (Array.isArray(keywords) ? keywords.join(' ') : ''), {
+        maxChars: maxLength,
+        rootDir: options.rootDir,
+        projectName: options.projectName
+    });
+    return cleanSnippetFormatting(sectionSnippet);
 }
 
 /**
@@ -185,30 +109,38 @@ function classifyFileCategory(rawPath) {
     return 'other';
 }
 
+const VAULT_SCAN_TTL_MS = 1500;
+let recentVaultScanCache = { rootDir: '', ts: 0, vault: null };
+
+function getCachedVaultScan(rootDir, forceFresh = false) {
+    const resolvedRoot = path.resolve(rootDir);
+    const now = Date.now();
+    if (!forceFresh && recentVaultScanCache.vault && recentVaultScanCache.rootDir === resolvedRoot && (now - recentVaultScanCache.ts) < VAULT_SCAN_TTL_MS) {
+        return recentVaultScanCache.vault;
+    }
+    const vault = scanVault(resolvedRoot);
+    recentVaultScanCache = { rootDir: resolvedRoot, ts: now, vault };
+    return vault;
+}
+
 /**
- * Recupera documentos relevantes do Vault com base em ranking ponderado.
+ * Recupera documentos relevantes do Vault com Okapi BM25 + expansão bilíngue PT ⇄ EN (ADR-G015 · Fase 3).
  */
 function retrieveRelevantSnippets(rootDir, query, options = {}) {
     if (!query || !query.trim()) return [];
 
-    const vault = scanVault(rootDir);
+    const vault = getCachedVaultScan(rootDir, Boolean(options.freshScan));
     const files = vault.files || [];
-    const keywords = extractKeywords(query);
-    const normQuery = normalizeText(query);
-    const targetProject = (options.projectName || options.scope || '').toLowerCase().trim();
+    const targetProjectRaw = String(options.projectName || options.scope || '').trim();
+    const targetProject = targetProjectRaw.toLowerCase();
     const targetCategory = (options.categoryFilter || options.category || '').toLowerCase().trim();
 
-    const scoredResults = [];
+    const candidateDocs = [];
 
     for (const file of files) {
         if (!file.content || file.content.trim().length === 0) continue;
 
-        let score = 0;
-        const normTitle = normalizeText(file.title || '');
-        const normPath = normalizeText(file.path || '');
-        const normContent = normalizeText(file.content);
-
-        // Caminho bruto normalizado (mantém '/') — normalizeText() remove barras e NÃO serve para filtros estruturais
+        // Caminho bruto normalizado (mantém '/')
         const rawPath = (file.path || '').replace(/\\/g, '/').toLowerCase();
 
         // Se o usuário especificou um projeto, restringe estritamente aos arquivos desse projeto
@@ -225,88 +157,64 @@ function retrieveRelevantSnippets(rootDir, query, options = {}) {
             }
         }
 
-        // 1. Prioridade por tipo de contrato (Governança e Memória têm peso mais alto)
+        // Remove seções automáticas ainda não revisadas pelo desenvolvedor ([status: unreviewed])
+        const cleanContent = stripUnreviewedMarkdown(file.content);
+        if (!cleanContent) continue;
+
+        // Prioridade calibrada por tipo de contrato (Governança e Memória têm bônus proporcional)
         let categoryMultiplier = 1.0;
-        if (file.path.includes('DECISIONS/') || file.category === 'decisions') {
-            categoryMultiplier = 2.4;
-        } else if (file.path.toLowerCase().endsWith('current_state.md')) {
-            categoryMultiplier = 2.2;
-        } else if (file.path.toLowerCase().endsWith('project.md') || file.path.toLowerCase().endsWith('architecture.md')) {
-            categoryMultiplier = 2.0;
-        } else if (file.path.toLowerCase().includes('lessons_learned.md') || file.path.toLowerCase().includes('lessons-learned')) {
-            categoryMultiplier = 2.0;
-        } else if (file.path.startsWith('.agents/rules/')) {
-            categoryMultiplier = 1.8;
-        } else if (file.path.includes('/actionable/')) {
-            categoryMultiplier = 1.5;
+        if (rawPath.includes('/decisions/') || rawPath.startsWith('decisions/') || file.category === 'decisions') {
+            categoryMultiplier = 1.40;
+        } else if (rawPath.endsWith('current_state.md') || rawPath.endsWith('current-state.md')) {
+            categoryMultiplier = 1.32;
+        } else if (rawPath.endsWith('project.md') || rawPath.endsWith('architecture.md')) {
+            categoryMultiplier = 1.30;
+        } else if (rawPath.includes('lessons_learned.md') || rawPath.includes('lessons-learned')) {
+            categoryMultiplier = 1.30;
+        } else if (rawPath.startsWith('.agents/rules/') || rawPath.includes('/rules/')) {
+            categoryMultiplier = 1.28;
+        } else if (rawPath.includes('/actionable/')) {
+            categoryMultiplier = 1.18;
+        } else if (rawPath.endsWith('glossary.md') || rawPath.endsWith('glossario.md')) {
+            categoryMultiplier = 0.85;
         }
 
-        // 2. Exact Query Match
-        if (normQuery.length > 3) {
-            if (normTitle.includes(normQuery)) score += 90;
-            if (normPath.includes(normQuery)) score += 50;
-            if (normContent.includes(normQuery)) score += 70;
-        }
-
-        // 3. Match em Título e Caminho por Palavras-Chave
-        for (const kw of keywords) {
-            if (normTitle === kw) score += 40;
-            else if (normTitle.includes(kw)) score += 20;
-
-            if (normPath.includes(kw)) score += 15;
-        }
-
-        // 4. Match em Cabeçalhos Markdown (# Header)
-        const headerMatches = file.content.match(/^#{1,4}\s+.+$/gm) || [];
-        for (const h of headerMatches) {
-            const normH = normalizeText(h);
-            if (normQuery && normH.includes(normQuery)) {
-                score += 45;
-                break;
-            }
-            for (const kw of keywords) {
-                if (normH.includes(kw)) score += 12;
-            }
-        }
-
-        // 5. Frequência de palavras-chave no corpo
-        let termHits = 0;
-        for (const kw of keywords) {
-            const regex = new RegExp(`\\b${kw}\\b`, 'g');
-            const count = (normContent.match(regex) || []).length;
-            if (count > 0) {
-                termHits++;
-                score += Math.min(count * 4, 30); // Limite por termo
-            }
-        }
-
-        // Bônus se contiver todas as palavras-chave da busca
-        if (keywords.length > 1 && termHits === keywords.length) {
-            score += 35;
-        }
-
-        // Aplica o multiplicador da categoria de governança
-        score = Math.round(score * categoryMultiplier);
-
-        if (score > 15) {
-            const snippet = extractBestSnippet(file.content, keywords, query);
-            scoredResults.push({
-                file: {
-                    id: file.id,
-                    path: file.path,
-                    name: file.name,
-                    title: file.title,
-                    category: file.category,
-                    icon: file.icon
-                },
-                score,
-                snippet
-            });
-        }
+        candidateDocs.push({
+            fileRef: file,
+            id: file.id,
+            path: file.path,
+            title: file.title || file.name || '',
+            content: cleanContent,
+            categoryMultiplier
+        });
     }
 
-    scoredResults.sort((a, b) => b.score - a.score);
-    return scoredResults.slice(0, options.limit || 12);
+    const ranked = bm25.rankDocumentsBm25(candidateDocs, query, {
+        rootDir,
+        projectName: targetProjectRaw
+    });
+
+    const limit = options.limit || 12;
+    return ranked.slice(0, limit).map((r) => {
+        const file = r.doc.fileRef;
+        const snippet = extractBestSnippet(r.doc.content, r.expandedKeywords, query, 1400, {
+            rootDir,
+            projectName: targetProjectRaw
+        });
+        return {
+            file: {
+                id: file.id,
+                path: file.path,
+                name: file.name,
+                title: file.title,
+                category: file.category,
+                icon: file.icon,
+                content: r.doc.content
+            },
+            score: r.score,
+            snippet
+        };
+    });
 }
 
 /**
