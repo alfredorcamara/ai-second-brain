@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const usageLedger = require('./usage-ledger');
 const secretSanitizer = require('./secret-sanitizer');
+const governanceAlerts = require('./governance-alerts');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PROJECTS_DIR = path.join(ROOT_DIR, 'projects');
@@ -235,6 +236,18 @@ function handleGetProjectContext(args = {}, options = {}) {
         `# Contexto Cirúrgico — Projeto: ${resolved.name}`,
         topic ? `> Foco da tarefa: ${topic}` : '> Foco: Visão geral de governança e stack oficial'
     ];
+
+    try {
+        const alertsBlock = governanceAlerts.formatMcpAlertsSection(resolved.name, {
+            rootDir: resolved.rootDir,
+            projectsDir: resolved.projectsDir,
+            telemetryDir: options.telemetryDir,
+            nowMs: options.nowMs
+        });
+        if (alertsBlock) {
+            parts.push(alertsBlock);
+        }
+    } catch (_) {}
 
     let filesRead = 0;
     for (const item of coreFiles) {

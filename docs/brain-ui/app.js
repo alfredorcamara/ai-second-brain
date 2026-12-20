@@ -3065,6 +3065,9 @@ function refreshApp() {
     buildSidebar();
     buildStats();
     renderDashboardProjects();
+    if (typeof refreshProactiveGovernanceAlerts === 'function') {
+        refreshProactiveGovernanceAlerts();
+    }
 
     if (graph) {
         let nodes = (window.VAULT && window.VAULT.data && window.VAULT.data.graphNodes) || [];
@@ -8445,6 +8448,8 @@ function renderProjectMemoryTab() {
             </div>
         </div>
 
+        <div id="pwProactiveGovernanceSlot" class="gov-sentinel-slot" data-no-i18n></div>
+
         <div class="pw-card sc-launch-card" style="margin-bottom: 20px;">
             <div class="pw-card-header">
                 <span class="pw-card-title">🧠 Registrar Sessão com IA</span>
@@ -8524,6 +8529,12 @@ function renderProjectMemoryTab() {
             </div>
         </div>
     `;
+    if (typeof renderProactiveGovernanceSlots === 'function') {
+        renderProactiveGovernanceSlots();
+    }
+    if (typeof refreshProactiveGovernanceAlerts === 'function') {
+        refreshProactiveGovernanceAlerts();
+    }
 }
 
 function renderProjectGraphTab() {
@@ -18655,6 +18666,272 @@ window.exportUsageCsvNow = exportUsageCsvNow;
 
 document.addEventListener('DOMContentLoaded', () => {
     setTimeout(refreshUsageMiniWidget, 900);
+    setTimeout(refreshProactiveGovernanceAlerts, 650);
 });
 
 if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', syncHeroPortalLink); } else { syncHeroPortalLink(); }
+
+// ═══════════════════════════════════════════════════════════════════
+// PROACTIVE GOVERNANCE SENTINEL (ADR-G015 · Fase 1 · 0 Tokens)
+// ═══════════════════════════════════════════════════════════════════
+const proactiveGovUiState = {
+    payload: null,
+    expandedDismissKey: null,
+    registry: new Map(),
+    inFlight: false
+};
+
+function escapeGovHtml(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getGovDismissPresets(isEn) {
+    return isEn
+        ? [
+            'Minor / WIP commits',
+            'Will update at milestone end',
+            'Threshold too strict here'
+        ]
+        : [
+            'Commits WIP / menores',
+            'Atualizarei ao fechar a entrega',
+            'Limite rígido neste ciclo'
+        ];
+}
+
+async function refreshProactiveGovernanceAlerts() {
+    if (!isLocalEnvironment() || !window.VAULT || window.VAULT.mode !== 'live') {
+        return;
+    }
+    if (proactiveGovUiState.inFlight) return;
+    proactiveGovUiState.inFlight = true;
+    try {
+        const res = await fetch('/api/governance/alerts', { cache: 'no-store' });
+        if (!res.ok) return;
+        proactiveGovUiState.payload = await res.json();
+        renderProactiveGovernanceSlots();
+    } catch (_) {
+        // Silencioso em modo offline
+    } finally {
+        proactiveGovUiState.inFlight = false;
+    }
+}
+
+function buildProactiveGovernanceHtml(alerts, payload, options = {}) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const langKey = isEn ? 'en' : 'pt';
+    const isProjectScoped = Boolean(options.projectScoped);
+
+    if (!payload) return '';
+
+    // Kill switch pausado pelo usuário: exibe barra discreta de 1 linha para retomar quando quiser
+    if (payload.enabled === false) {
+        return `
+            <div class="gov-sentinel-paused-bar">
+                <span>⏸️ ${isEn
+                    ? 'Proactive Governance Alerts are paused (0 tokens).'
+                    : 'Alertas de Governança Proativa pausados (0 tokens).'}</span>
+                <button type="button" class="gov-sentinel-toggle-btn" onclick="toggleProactiveGovernanceEngine(true)">
+                    ▶️ ${isEn ? 'Resume Engine' : 'Retomar Alertas'}
+                </button>
+            </div>
+        `;
+    }
+
+    if (!Array.isArray(alerts) || alerts.length === 0) {
+        return '';
+    }
+
+    const visibleAlerts = alerts.slice(0, isProjectScoped ? 3 : 4);
+    const hasCritical = visibleAlerts.some(a => a.severity === 'critical');
+    const resolvedCount = (payload.stats && Number(payload.stats.resolvedCount)) || 0;
+    const reasons = getGovDismissPresets(isEn);
+
+    const cardsHtml = visibleAlerts.map((alert, idx) => {
+        const regKey = `${options.slotPrefix || 'dash'}_${idx}`;
+        proactiveGovUiState.registry.set(regKey, alert);
+
+        const isCrit = alert.severity === 'critical';
+        const sevLabel = isCrit
+            ? (isEn ? '🔴 Critical' : '🔴 Importante')
+            : (isEn ? '🟡 Attention' : '🟡 Atenção');
+        const title = (alert.title && (alert.title[langKey] || alert.title.pt)) || alert.ruleId;
+        const summary = (alert.summary && (alert.summary[langKey] || alert.summary.pt)) || '';
+        const showReasons = proactiveGovUiState.expandedDismissKey === regKey;
+
+        const reasonsHtml = showReasons ? `
+            <div class="gov-dismiss-reasons">
+                <span class="gov-dismiss-lbl">${isEn ? 'Reason (audit log):' : 'Motivo (auditoria):'}</span>
+                ${reasons.map((r, rIdx) => `
+                    <button type="button" class="gov-reason-chip" onclick="confirmDismissGovernanceAlert('${regKey}', ${rIdx})">
+                        ${escapeGovHtml(r)}
+                    </button>
+                `).join('')}
+            </div>
+        ` : '';
+
+        return `
+            <div class="gov-alert-card ${isCrit ? 'critical' : 'warning'}">
+                <div class="gov-alert-main">
+                    <div class="gov-alert-body">
+                        <div class="gov-alert-badges">
+                            <span class="gov-alert-sev ${isCrit ? 'critical' : 'warning'}">${sevLabel}</span>
+                            ${!isProjectScoped ? `<span class="gov-alert-proj">📁 ${escapeGovHtml(alert.project)}</span>` : ''}
+                        </div>
+                        <h4 class="gov-alert-headline">${escapeGovHtml(title)}</h4>
+                        <p class="gov-alert-desc">${escapeGovHtml(summary)}</p>
+                    </div>
+                    <div class="gov-alert-actions">
+                        <button type="button" class="gov-alert-cta" onclick="resolveGovernanceAlertNow('${regKey}')">
+                            ⚡ ${isEn ? 'Sync via Session Capture' : 'Sincronizar via Session Capture'}
+                        </button>
+                        <button type="button" class="gov-alert-dismiss-btn" onclick="toggleDismissGovernanceReasons('${regKey}')">
+                            ${showReasons ? (isEn ? 'Cancel' : 'Cancelar') : (isEn ? 'Dismiss' : 'Dispensar')}
+                        </button>
+                    </div>
+                </div>
+                ${reasonsHtml}
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <div class="gov-sentinel-panel ${hasCritical ? 'has-critical' : ''}">
+            <div class="gov-sentinel-header">
+                <div class="gov-sentinel-title-group">
+                    <span class="gov-sentinel-title">🛡️ ${isEn ? 'Proactive Governance' : 'Governança Proativa'}</span>
+                    <span class="gov-sentinel-chip">⚡ ${isEn ? 'Deterministic · 0 tokens' : 'Determinístico · 0 tokens'}</span>
+                    ${resolvedCount > 0 ? `<span class="gov-sentinel-chip utility">✓ ${resolvedCount} ${isEn ? 'resolved' : 'resolvido(s)'}</span>` : ''}
+                </div>
+                <div class="gov-sentinel-header-actions">
+                    <button type="button" class="gov-sentinel-toggle-btn" onclick="toggleProactiveGovernanceEngine(false)"
+                        title="${isEn ? 'Pause proactive alerts (Kill Switch)' : 'Pausar alertas proativos (Kill Switch)'}">
+                        ⏸️ ${isEn ? 'Pause' : 'Pausar'}
+                    </button>
+                </div>
+            </div>
+            <div class="gov-sentinel-list">
+                ${cardsHtml}
+            </div>
+        </div>
+    `;
+}
+
+function renderProactiveGovernanceSlots() {
+    proactiveGovUiState.registry.clear();
+    const payload = proactiveGovUiState.payload;
+    const allAlerts = (payload && Array.isArray(payload.alerts)) ? payload.alerts : [];
+
+    const dashSlot = document.getElementById('proactiveGovernanceBannerSlot');
+    if (dashSlot) {
+        dashSlot.innerHTML = buildProactiveGovernanceHtml(allAlerts, payload, {
+            projectScoped: false,
+            slotPrefix: 'dash'
+        });
+    }
+
+    const pwSlot = document.getElementById('pwProactiveGovernanceSlot');
+    if (pwSlot) {
+        const activeProj = (typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name)
+            ? currentProjectData.name
+            : currentProject;
+        const projAlerts = activeProj
+            ? allAlerts.filter(a => a.project === activeProj)
+            : [];
+        pwSlot.innerHTML = buildProactiveGovernanceHtml(projAlerts, payload, {
+            projectScoped: true,
+            slotPrefix: 'pw'
+        });
+    }
+}
+
+async function resolveGovernanceAlertNow(regKey) {
+    const alert = proactiveGovUiState.registry.get(regKey);
+    if (!alert || !alert.project) return;
+    if (currentView !== 'project-workspace' || currentProject !== alert.project) {
+        await openProjectWorkspace(alert.project, 'overview');
+    }
+    openSessionCaptureModal();
+}
+
+function toggleDismissGovernanceReasons(regKey) {
+    proactiveGovUiState.expandedDismissKey = proactiveGovUiState.expandedDismissKey === regKey ? null : regKey;
+    renderProactiveGovernanceSlots();
+}
+
+async function confirmDismissGovernanceAlert(regKey, reasonIdx) {
+    const alert = proactiveGovUiState.registry.get(regKey);
+    if (!alert) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const reasons = getGovDismissPresets(isEn);
+    const reason = reasons[reasonIdx] || reasons[0];
+
+    try {
+        const res = await fetch('/api/governance/alerts/dismiss', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                alertId: alert.alertId,
+                project: alert.project,
+                ruleId: alert.ruleId,
+                reason
+            })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Failed to dismiss alert');
+        }
+        proactiveGovUiState.expandedDismissKey = null;
+        showToast(
+            isEn ? '✓ Alert dismissed and logged to local audit trail.' : '✓ Alerta dispensado e registrado na auditoria local.',
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+async function toggleProactiveGovernanceEngine(enabled) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    try {
+        const res = await fetch('/api/governance/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: Boolean(enabled) })
+        });
+        if (!res.ok) throw new Error(isEn ? 'Failed to update setting.' : 'Falha ao atualizar configuração.');
+        proactiveGovUiState.expandedDismissKey = null;
+        showToast(
+            enabled
+                ? (isEn ? '🛡️ Proactive Governance resumed.' : '🛡️ Governança Proativa retomada.')
+                : (isEn ? '⏸️ Proactive Governance paused.' : '⏸️ Governança Proativa pausada.'),
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+function handleGovernanceUpdated() {
+    refreshProactiveGovernanceAlerts();
+}
+
+window.refreshProactiveGovernanceAlerts = refreshProactiveGovernanceAlerts;
+window.resolveGovernanceAlertNow = resolveGovernanceAlertNow;
+window.toggleDismissGovernanceReasons = toggleDismissGovernanceReasons;
+window.confirmDismissGovernanceAlert = confirmDismissGovernanceAlert;
+window.toggleProactiveGovernanceEngine = toggleProactiveGovernanceEngine;
+window.handleGovernanceUpdated = handleGovernanceUpdated;
+
+window.addEventListener('cockpit:langchange', () => {
+    renderProactiveGovernanceSlots();
+});

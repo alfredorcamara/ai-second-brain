@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const { exec, execFile } = require('child_process');
 const { scanVault } = require('./scripts/scan-vault');
 const secretSanitizer = require('./scripts/secret-sanitizer');
+const governanceAlerts = require('./scripts/governance-alerts');
 const groq = require('./scripts/groq-client');
 const aiGateway = require('./scripts/ai-gateway');
 const researchEngine = require('./scripts/research-engine');
@@ -513,6 +514,72 @@ async function handleRequest(req, res) {
             }));
             return;
         }
+    }
+
+    // ─── API: Governança Proativa Determinística (ADR-G015 · Fase 1 · 0 Tokens) ───
+    if (pathname === '/api/governance/alerts' && req.method === 'GET') {
+        try {
+            const projectFilter = (parsedUrl.searchParams.get('project') || '').trim();
+            const result = governanceAlerts.evaluateAlerts({
+                rootDir: ROOT_DIR,
+                project: projectFilter || undefined
+            });
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/alerts/dismiss' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = governanceAlerts.dismissAlert({
+                alertId: body.alertId,
+                project: body.project,
+                ruleId: body.ruleId,
+                reason: body.reason
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            broadcastEvent('governance-updated', { action: 'dismiss', alertId: result.alertId, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/settings' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = governanceAlerts.updateGovernanceSettings({
+                enabled: body.enabled,
+                thresholds: body.thresholds,
+                project: body.project,
+                projectThresholds: body.projectThresholds
+            }, { rootDir: ROOT_DIR });
+
+            broadcastEvent('governance-updated', { action: 'settings', enabled: result.enabled, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
     }
 
 

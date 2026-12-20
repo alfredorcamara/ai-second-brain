@@ -282,6 +282,14 @@ class VaultManager {
                     }
                 } catch (e) {}
             });
+            this.eventSource.addEventListener('governance-updated', (event) => {
+                try {
+                    const info = JSON.parse(event.data);
+                    if (typeof window.handleGovernanceUpdated === 'function') {
+                        window.handleGovernanceUpdated(info);
+                    }
+                } catch (e) {}
+            });
         } catch (e) {
             console.warn('[Vault] SSE não suportado:', e);
         }
