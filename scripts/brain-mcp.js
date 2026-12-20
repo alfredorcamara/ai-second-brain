@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const usageLedger = require('./usage-ledger');
+const secretSanitizer = require('./secret-sanitizer');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PROJECTS_DIR = path.join(ROOT_DIR, 'projects');
@@ -57,12 +58,12 @@ function estimateTokens(text) {
     return Math.max(1, Math.ceil(String(text).length / 4));
 }
 
-function listAvailableProjects() {
-    if (!fs.existsSync(PROJECTS_DIR)) return [];
+function listAvailableProjects(projectsDir = PROJECTS_DIR) {
+    if (!fs.existsSync(projectsDir)) return [];
     try {
-        return fs.readdirSync(PROJECTS_DIR).filter((entry) => {
+        return fs.readdirSync(projectsDir).filter((entry) => {
             if (entry.startsWith('.') || entry.toLowerCase() === 'readme.md') return false;
-            const full = path.join(PROJECTS_DIR, entry);
+            const full = path.join(projectsDir, entry);
             try {
                 return fs.statSync(full).isDirectory();
             } catch (_) {
@@ -74,22 +75,40 @@ function listAvailableProjects() {
     }
 }
 
-function resolveProjectDir(projectArg) {
+function resolveProjectDir(projectArg, options = {}) {
+    const rootDir = options.rootDir ? path.resolve(options.rootDir) : ROOT_DIR;
+    const projectsDir = options.projectsDir ? path.resolve(options.projectsDir) : path.join(rootDir, 'projects');
     const candidate = String(projectArg || DEFAULT_PROJECT || '').trim();
-    const available = listAvailableProjects();
+    const available = listAvailableProjects(projectsDir);
 
     if (candidate) {
         const exact = available.find(p => p === candidate) || available.find(p => p.toLowerCase() === candidate.toLowerCase());
         if (exact) {
-            return { name: exact, dir: path.join(PROJECTS_DIR, exact), available };
+            return { name: exact, dir: path.join(projectsDir, exact), available, rootDir, projectsDir };
         }
     }
 
     if (available.length === 1) {
-        return { name: available[0], dir: path.join(PROJECTS_DIR, available[0]), available };
+        return { name: available[0], dir: path.join(projectsDir, available[0]), available, rootDir, projectsDir };
     }
 
-    return { name: candidate || '', dir: null, available };
+    return { name: candidate || '', dir: null, available, rootDir, projectsDir };
+}
+
+/**
+ * Remove seções `## ... [status: unreviewed]` de registros automáticos para impedir
+ * que conteúdos escritos por agentes sem revisão humana sejam reinjetados no contexto.
+ */
+function stripUnreviewedSections(markdown) {
+    if (!markdown || !/\[status:\s*unreviewed\]/i.test(markdown)) return markdown || '';
+    const sections = String(markdown).split(/(?=^##\s+)/m);
+    const hadH2Sections = sections.some(sec => /^##\s+/.test(sec));
+    const kept = sections.filter(sec => !/^##\s+[^\r\n]*\[status:\s*unreviewed\]/i.test(sec));
+    const hasRemainingH2 = kept.some(sec => /^##\s+/.test(sec));
+    if (hadH2Sections && !hasRemainingH2) {
+        return '';
+    }
+    return kept.join('').trim();
 }
 
 function safeReadFile(filePath, maxChars = 60000) {
@@ -190,10 +209,10 @@ function measureProjectDocBaselineTokens(projectDir) {
 // IMPLEMENTAÇÃO DAS TOOLS MCP
 // ============================================================
 
-function handleGetProjectContext(args = {}) {
+function handleGetProjectContext(args = {}, options = {}) {
     const topic = String(args.topic || '').trim();
     const includeResearch = Boolean(args.includeResearch);
-    const resolved = resolveProjectDir(args.project);
+    const resolved = resolveProjectDir(args.project, options);
 
     if (!resolved.dir) {
         const listText = resolved.available.length > 0
@@ -273,7 +292,7 @@ function handleGetProjectContext(args = {}) {
     };
 }
 
-function handleSearchBrain(args = {}) {
+function handleSearchBrain(args = {}, options = {}) {
     const query = String(args.query || '').trim();
     const maxResults = Math.min(10, Math.max(1, Number(args.maxResults) || 5));
 
@@ -282,13 +301,14 @@ function handleSearchBrain(args = {}) {
     }
 
     const keywords = query.toLowerCase().split(/[^a-z0-9à-ú]+/i).filter(w => w.length >= 2);
-    const resolved = resolveProjectDir(args.project);
+    const resolved = resolveProjectDir(args.project, options);
+    const activeRoot = resolved.rootDir || ROOT_DIR;
 
     const searchRoots = [];
     if (resolved.dir) searchRoots.push({ base: resolved.dir, scope: `projects/${resolved.name}` });
-    const knowledgeDir = path.join(ROOT_DIR, 'knowledge');
+    const knowledgeDir = path.join(activeRoot, 'knowledge');
     if (fs.existsSync(knowledgeDir)) searchRoots.push({ base: knowledgeDir, scope: 'knowledge' });
-    const memoryDir = path.join(ROOT_DIR, 'memory');
+    const memoryDir = path.join(activeRoot, 'memory');
     if (fs.existsSync(memoryDir)) searchRoots.push({ base: memoryDir, scope: 'memory' });
 
     const matches = [];
@@ -298,7 +318,8 @@ function handleSearchBrain(args = {}) {
         const files = walkMarkdownFiles(root.base, 80);
         for (const f of files) {
             totalScannedBytes += Math.min(f.size, 40000);
-            const content = safeReadFile(f.path, 40000);
+            const rawContent = safeReadFile(f.path, 40000);
+            const content = stripUnreviewedSections(rawContent);
             if (!content) continue;
             const low = content.toLowerCase();
             let hits = 0;
@@ -306,7 +327,7 @@ function handleSearchBrain(args = {}) {
                 if (low.includes(kw)) hits++;
             }
             if (hits > 0) {
-                const rel = path.relative(ROOT_DIR, f.path).replace(/\\/g, '/');
+                const rel = path.relative(activeRoot, f.path).replace(/\\/g, '/');
                 const excerpt = extractSurgicalSections(content, query, 700);
                 matches.push({ rel, hits, excerpt });
             }
@@ -340,8 +361,8 @@ function handleSearchBrain(args = {}) {
     };
 }
 
-function handleGetResearchSummary(args = {}) {
-    const resolved = resolveProjectDir(args.project);
+function handleGetResearchSummary(args = {}, options = {}) {
+    const resolved = resolveProjectDir(args.project, options);
     if (!resolved.dir) {
         return {
             text: `Projeto não identificado. Disponíveis: ${resolved.available.join(', ') || '(nenhum)'}.`,
@@ -416,9 +437,9 @@ function handleGetResearchSummary(args = {}) {
     };
 }
 
-function handleCheckDecisionGate(args = {}) {
+function handleCheckDecisionGate(args = {}, options = {}) {
     const task = String(args.task || '').trim();
-    const resolved = resolveProjectDir(args.project);
+    const resolved = resolveProjectDir(args.project, options);
 
     const low = task.toLowerCase();
     const deterministicSignals = [
@@ -465,28 +486,43 @@ function handleCheckDecisionGate(args = {}) {
     };
 }
 
-function handleLogDevSession(args = {}) {
-    const resolved = resolveProjectDir(args.project);
-    const summary = String(args.summary || '').trim();
-    const filesChanged = Array.isArray(args.filesChanged) ? args.filesChanged.map(String).slice(0, 30) : [];
-    const decisions = String(args.decisions || '').trim();
+const LOG_SESSION_MAX_CHARS = 1200;
+const LOG_SESSION_MAX_FILES = 30;
 
+function handleLogDevSession(args = {}, options = {}) {
+    const resolved = resolveProjectDir(args.project, options);
+    const rawSummary = String(args.summary || '').trim();
     if (!resolved.dir) {
         return { text: `Projeto não encontrado. Disponíveis: ${resolved.available.join(', ') || '(nenhum)'}.`, telemetry: null };
     }
-    if (!summary) {
+    if (!rawSummary) {
         return { text: 'Informe o parâmetro "summary" com um resumo curto do que foi implementado.', telemetry: null };
     }
 
-    const memoryDir = path.join(resolved.dir, 'MEMORY');
-    const logPath = path.join(memoryDir, 'ide-sessions.md');
+    const summary = secretSanitizer.sanitizeSecrets(rawSummary, {
+        singleLine: true,
+        maxLength: LOG_SESSION_MAX_CHARS
+    });
+    const filesChanged = secretSanitizer.sanitizeFilePathList(args.filesChanged, LOG_SESSION_MAX_FILES, 200);
+    const decisions = secretSanitizer.sanitizeSecrets(args.decisions || '', {
+        singleLine: true,
+        maxLength: LOG_SESSION_MAX_CHARS
+    });
+
+    const projectRootResolved = path.resolve(resolved.dir);
+    const memoryDir = path.resolve(projectRootResolved, 'MEMORY');
+    const logPath = path.resolve(memoryDir, 'ide-sessions.md');
+    if (!logPath.startsWith(projectRootResolved + path.sep)) {
+        return { text: 'Caminho de destino inválido fora do diretório do projeto.', telemetry: null };
+    }
+
     const now = new Date();
     const dateStr = usageLedger.formatDateKeyInTz(now);
     const timeStr = now.toISOString().slice(11, 16) + 'Z';
     const clientLabel = normalizeClientLabel(connectedClient.name);
 
     const entryLines = [
-        `\n## ${dateStr} ${timeStr} — ${clientLabel}`,
+        `\n## ${dateStr} ${timeStr} — ${clientLabel} [status: unreviewed]`,
         `- **Resumo:** ${summary}`,
         filesChanged.length > 0 ? `- **Arquivos alterados:** ${filesChanged.map(f => `\`${f}\``).join(', ')}` : null,
         decisions ? `- **Decisões / Observações:** ${decisions}` : null,
@@ -496,7 +532,7 @@ function handleLogDevSession(args = {}) {
     try {
         fs.mkdirSync(memoryDir, { recursive: true });
         if (!fs.existsSync(logPath)) {
-            fs.writeFileSync(logPath, `# Histórico de Sessões da IDE — ${resolved.name}\n\n> Registrado automaticamente via MCP pelo AI Second Brain (sem sobrescrever CURRENT_STATE.md).\n`, 'utf-8');
+            fs.writeFileSync(logPath, `# Histórico de Sessões da IDE — ${resolved.name}\n\n> Registrado automaticamente via MCP pelo AI Second Brain (higienizado contra segredos e sem sobrescrever CURRENT_STATE.md).\n`, 'utf-8');
         }
         fs.appendFileSync(logPath, entryLines, 'utf-8');
     } catch (e) {
@@ -504,7 +540,7 @@ function handleLogDevSession(args = {}) {
     }
 
     return {
-        text: `Sessão registrada com sucesso em \`projects/${resolved.name}/MEMORY/ide-sessions.md\`. Sugira ao desenvolvedor atualizar \`CURRENT_STATE.md\` se houver marcos concluídos.`,
+        text: `Sessão registrada com sucesso em \`projects/${resolved.name}/MEMORY/ide-sessions.md\` (higienizada e marcada como \`[status: unreviewed]\`). Sugira ao desenvolvedor atualizar \`CURRENT_STATE.md\` via Session Capture se houver marcos concluídos.`,
         telemetry: {
             tool: 'log_dev_session',
             project: resolved.name,
@@ -586,23 +622,23 @@ const TOOLS_MANIFEST = [
     }
 ];
 
-function executeTool(name, args) {
+function executeTool(name, args, options = {}) {
     let result;
     switch (name) {
         case 'get_project_context':
-            result = handleGetProjectContext(args);
+            result = handleGetProjectContext(args, options);
             break;
         case 'search_brain':
-            result = handleSearchBrain(args);
+            result = handleSearchBrain(args, options);
             break;
         case 'get_research_summary':
-            result = handleGetResearchSummary(args);
+            result = handleGetResearchSummary(args, options);
             break;
         case 'check_decision_gate':
-            result = handleCheckDecisionGate(args);
+            result = handleCheckDecisionGate(args, options);
             break;
         case 'log_dev_session':
-            result = handleLogDevSession(args);
+            result = handleLogDevSession(args, options);
             break;
         default:
             return {
@@ -611,7 +647,7 @@ function executeTool(name, args) {
             };
     }
 
-    if (result && result.telemetry && typeof usageLedger.recordIdeMcpEvent === 'function') {
+    if (options.recordTelemetry !== false && result && result.telemetry && typeof usageLedger.recordIdeMcpEvent === 'function') {
         try {
             usageLedger.recordIdeMcpEvent({
                 client: normalizeClientLabel(connectedClient.name),
@@ -803,5 +839,6 @@ module.exports = {
     TOOLS_MANIFEST,
     executeTool,
     normalizeClientLabel,
-    listAvailableProjects
+    listAvailableProjects,
+    stripUnreviewedSections
 };
