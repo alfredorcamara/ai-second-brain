@@ -79,8 +79,10 @@ function normalizeKey(text) {
         .trim();
 }
 
+let quarantineAtomicSeq = 0;
+
 function writeAtomic(filePath, content) {
-    const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+    const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}-${++quarantineAtomicSeq}`;
     fs.writeFileSync(tmp, content, 'utf8');
     fs.renameSync(tmp, filePath);
 }

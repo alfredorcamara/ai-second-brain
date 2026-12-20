@@ -18690,7 +18690,8 @@ const proactiveGovUiState = {
     editingDrafts: new Map(),
     registry: new Map(),
     quarantineRegistry: new Map(),
-    inFlight: false
+    inFlight: false,
+    pendingRerun: false
 };
 
 function captureActiveQuarantineEditDraft() {
@@ -18754,7 +18755,10 @@ async function refreshProactiveGovernanceAlerts() {
     if (!isLocalEnvironment() || !window.VAULT || window.VAULT.mode !== 'live') {
         return;
     }
-    if (proactiveGovUiState.inFlight) return;
+    if (proactiveGovUiState.inFlight) {
+        proactiveGovUiState.pendingRerun = true;
+        return;
+    }
     proactiveGovUiState.inFlight = true;
     try {
         const [alertsRes, quarRes] = await Promise.all([
@@ -18772,6 +18776,10 @@ async function refreshProactiveGovernanceAlerts() {
         // Silencioso em modo offline
     } finally {
         proactiveGovUiState.inFlight = false;
+        if (proactiveGovUiState.pendingRerun) {
+            proactiveGovUiState.pendingRerun = false;
+            refreshProactiveGovernanceAlerts();
+        }
     }
 }
 

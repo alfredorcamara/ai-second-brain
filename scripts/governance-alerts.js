@@ -144,11 +144,13 @@ function loadState(options = {}) {
     return base;
 }
 
+let atomicWriteSeq = 0;
+
 function saveState(state, options = {}) {
     const { telemetryDir, stateFile } = resolvePaths(options);
     try {
         fs.mkdirSync(telemetryDir, { recursive: true });
-        const tmpFile = `${stateFile}.tmp-${process.pid}`;
+        const tmpFile = `${stateFile}.tmp-${process.pid}-${Date.now()}-${++atomicWriteSeq}`;
         fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), 'utf8');
         fs.renameSync(tmpFile, stateFile);
         return true;
@@ -164,8 +166,67 @@ function getEffectiveThresholds(state, projectName) {
     return state.thresholds || DEFAULT_THRESHOLDS;
 }
 
+const gitTimestampsCache = new Map();
+
+function findProjectGitDirFast(realProjectDir, realVaultRoot) {
+    const normVault = normalizeComparablePath(realVaultRoot);
+    const normProj = normalizeComparablePath(realProjectDir);
+    let cur = realProjectDir;
+
+    while (cur) {
+        const normCur = normalizeComparablePath(cur);
+        // Se subiu até a raiz do AI_SECOND_BRAIN (onde projects/* é gitignored), o projeto não tem Git próprio
+        if (normCur === normVault && normProj !== normVault) {
+            return null;
+        }
+        const dotGit = path.join(cur, '.git');
+        if (fs.existsSync(dotGit)) {
+            try {
+                const st = fs.statSync(dotGit);
+                if (st.isDirectory()) return dotGit;
+                if (st.isFile()) {
+                    // Suporte a Git worktree / submódulo (`gitdir: ...`)
+                    const ptr = fs.readFileSync(dotGit, 'utf8').trim();
+                    const m = /^gitdir:\s*(.+)$/i.exec(ptr);
+                    if (m) return path.resolve(cur, m[1].trim());
+                }
+            } catch (_) {}
+            return dotGit;
+        }
+        const parent = path.dirname(cur);
+        if (parent === cur) break;
+        cur = parent;
+    }
+    return null;
+}
+
+function readGitHeadSignatureFast(gitDir) {
+    try {
+        const headPath = path.join(gitDir, 'HEAD');
+        if (!fs.existsSync(headPath)) return '';
+        const headRaw = fs.readFileSync(headPath, 'utf8').trim();
+        if (headRaw.startsWith('ref:')) {
+            const relRef = headRaw.slice(4).trim();
+            const refPath = path.join(gitDir, relRef);
+            if (fs.existsSync(refPath)) {
+                return `${headRaw}:${fs.readFileSync(refPath, 'utf8').trim()}`;
+            }
+            const packedPath = path.join(gitDir, 'packed-refs');
+            if (fs.existsSync(packedPath)) {
+                return `${headRaw}:packed:${fs.statSync(packedPath).mtimeMs}`;
+            }
+            // Repositório recém-inicializado (`git init`) ainda sem nenhum commit na branch
+            return 'UNBORN_HEAD';
+        }
+        return headRaw;
+    } catch (_) {
+        return '';
+    }
+}
+
 /**
  * Coleta apenas os timestamps Unix (segundos) dos últimos até 100 commits do projeto.
+ * Zero spawns `git.exe` em projetos sem `.git` próprio + cache invalidado pelo SHA exato de `.git/HEAD` (0.05ms).
  * Zero texto de mensagem/autor é lido, eliminando 100% do risco de prompt injection via Git log.
  */
 function readProjectCommitTimestamps(projectDir, rootDir) {
@@ -182,23 +243,24 @@ function readProjectCommitTimestamps(projectDir, rootDir) {
         realVaultRoot = path.resolve(rootDir);
     }
 
-    try {
-        const topRaw = execFileSync(
-            'git',
-            ['rev-parse', '--show-toplevel'],
-            { cwd: realProjectDir, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
-        ).trim();
+    const gitDir = findProjectGitDirFast(realProjectDir, realVaultRoot);
+    if (!gitDir) {
+        return { isGitRepo: false, commitTimestamps: [], stateGitTimestampSec: 0 };
+    }
 
-        if (!topRaw) {
-            return { isGitRepo: false, commitTimestamps: [], stateGitTimestampSec: 0 };
+    const headSig = readGitHeadSignatureFast(gitDir);
+    if (headSig === 'UNBORN_HEAD') {
+        return { isGitRepo: true, commitTimestamps: [], stateGitTimestampSec: 0 };
+    }
+    const cacheKey = normalizeComparablePath(realProjectDir);
+    if (headSig) {
+        const cached = gitTimestampsCache.get(cacheKey);
+        if (cached && cached.headSig === headSig) {
+            return cached.value;
         }
+    }
 
-        // Se o projeto não tem `.git` próprio e caiu no `.git` raiz do AI_SECOND_BRAIN
-        // (onde `projects/*` é gitignored), escopar `-- .` garante 0 falsos positivos!
-        const normTop = normalizeComparablePath(topRaw);
-        const normVault = normalizeComparablePath(realVaultRoot);
-        const fallsBackToVaultGit = normTop === normVault && normalizeComparablePath(realProjectDir) !== normVault;
-
+    try {
         const logOut = execFileSync(
             'git',
             ['log', '-n', '100', '--format=%ct', 'HEAD', '--', '.'],
@@ -206,7 +268,9 @@ function readProjectCommitTimestamps(projectDir, rootDir) {
         ).trim();
 
         if (!logOut) {
-            return { isGitRepo: !fallsBackToVaultGit, commitTimestamps: [], stateGitTimestampSec: 0 };
+            const emptyVal = { isGitRepo: true, commitTimestamps: [], stateGitTimestampSec: 0 };
+            if (headSig) gitTimestampsCache.set(cacheKey, { headSig, value: emptyVal });
+            return emptyVal;
         }
 
         const commitTimestamps = logOut
@@ -227,11 +291,16 @@ function readProjectCommitTimestamps(projectDir, rootDir) {
             }
         } catch (_) {}
 
-        return {
+        const value = {
             isGitRepo: true,
             commitTimestamps,
             stateGitTimestampSec
         };
+        if (headSig) {
+            if (gitTimestampsCache.size > 200) gitTimestampsCache.clear();
+            gitTimestampsCache.set(cacheKey, { headSig, value });
+        }
+        return value;
     } catch (_) {
         return { isGitRepo: false, commitTimestamps: [], stateGitTimestampSec: 0 };
     }

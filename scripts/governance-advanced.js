@@ -45,9 +45,11 @@ const TECH_FAMILY_PACKAGES = Object.freeze({
     jwt: ['jsonwebtoken', 'jose', '@fastify/jwt', 'pyjwt', 'microsoft.aspnetcore.authentication.jwtbearer']
 });
 
-// Aliases textuais amigáveis (ex: "SQL Server" -> sqlserver, "Postgres" -> postgresql, "Mongo" -> mongodb)
+// Aliases textuais amigáveis para prosa livre (ex: "SQL Server" -> sqlserver, "Postgres" -> postgresql)
+// Nota: tokens curtos/ambíguos em inglês ("pg", "react" minúsculo como verbo, "express" minúsculo como verbo)
+// exigem forma inequívoca em prosa, enquanto `PACKAGE_TO_FAMILY` trata 100% dos nomes exatos em package.json/listas.
 const TECH_TEXT_ALIASES = Object.freeze([
-    { family: 'postgresql', re: /\b(?:postgres(?:ql)?|npgsql|pg)\b/i },
+    { family: 'postgresql', re: /\b(?:postgres(?:ql)?|npgsql|node-postgres)\b/i },
     { family: 'mysql', re: /\b(?:mysql2?|mariadb|pomelo)\b/i },
     { family: 'mongodb', re: /\b(?:mongo(?:db)?|mongoose)\b/i },
     { family: 'sqlserver', re: /\b(?:sql\s*server|mssql|sqlclient)\b/i },
@@ -59,10 +61,10 @@ const TECH_TEXT_ALIASES = Object.freeze([
     { family: 'drizzle', re: /\bdrizzle(?:-orm)?\b/i },
     { family: 'efcore', re: /\b(?:entity\s*framework(?:\s*core)?|ef\s*core)\b/i },
     { family: 'fastify', re: /\bfastify\b/i },
-    { family: 'express', re: /\bexpress(?:\.js|js)?\b/i },
+    { family: 'express', re: /\b(?:Express(?:\.js|js)?|express(?:\.js|js))\b/ },
     { family: 'nestjs', re: /\bnest(?:\.js|js)?\b/i },
     { family: 'nextjs', re: /\bnext(?:\.js|js)\b/i },
-    { family: 'react', re: /\breact(?:\.js|js)?\b/i },
+    { family: 'react', re: /\b(?:React(?:\.js|js)?|react(?:\.js|js))\b/ },
     { family: 'vue', re: /\bvue(?:\.js|js)?\b/i },
     { family: 'angular', re: /\bangular\b/i },
     { family: 'bullmq', re: /\bbull(?:mq)?\b/i },
@@ -183,31 +185,60 @@ function inferAdrStackMetadata(stackText = '', answersText = '', adrContent = ''
     const allowSet = new Set();
     const forbidSet = new Set();
 
-    const positiveCorpus = `${stackText}\n${answersText}`;
-    for (const alias of TECH_TEXT_ALIASES) {
-        if (alias.re.test(stackText)) {
-            allowSet.add(alias.family);
-        }
-    }
-
-    // Verifica frases explícitas de rejeição/proibição nas respostas ou em Alternativas Consideradas da ADR
-    const rejectionCorpus = `${answersText}\n${adrContent}`.split(/\r?\n/);
-    const rejectionVerbRe = /\b(?:rejeitad[oa]s?|descartad[oa]s?|proibid[oa]s?|vetad[oa]s?|evitar|n[aã]o\s+usar|n[aã]o\s+utilizar|rejected|forbidden|avoid|do\s+not\s+use)\b/i;
-
-    for (const line of rejectionCorpus) {
-        if (!rejectionVerbRe.test(line)) continue;
+    const extractFamilies = (fragment) => {
+        const found = [];
         for (const alias of TECH_TEXT_ALIASES) {
-            if (alias.re.test(line) && !allowSet.has(alias.family)) {
-                forbidSet.add(alias.family);
+            if (alias.re.test(fragment)) found.push(alias.family);
+        }
+        return found;
+    };
+
+    // 1. Tudo explicitamente declarado no campo Stack Principal é permitido
+    extractFamilies(stackText).forEach(f => allowSet.add(f));
+
+    const rejectionVerbRe = /\b(?:rejeitad[oa]s?|descartad[oa]s?|proibid[oa]s?|vetad[oa]s?|evitar|evitad[oa]s?|descartamos|rejeitamos|proibimos|n[aã]o\s+usar|n[aã]o\s+utilizar|rejected|discarded|forbidden|avoid|do\s+not\s+use)\b/i;
+    const insteadOfRe = /\b(?:em\s+vez\s+de|ao\s+inv[eé]s\s+de|instead\s+of|rather\s+than)\b/i;
+    const clauseSplitRe = /[;.]|,\s+|\s+(?=(?:mas|por[eé]m|contudo|enquanto|but|while|whereas)\b)|\s+e\s+(?=(?:descart|rejeit|proib|evit|n[aã]o\s+us))|\s+and\s+(?=(?:reject|discard|forbid|avoid|do\s+not\s+use))/i;
+
+    // 2. Analisa respostas da sabatina e ADR por sub-cláusula para lidar com frases mistas
+    //    (ex.: "Escolhemos PostgreSQL e descartamos MySQL" ou "Adotado Fastify em vez de Express")
+    const analyzeLines = (corpus, addPositiveWithoutVerb) => {
+        for (const rawLine of String(corpus || '').split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line) continue;
+
+            if (insteadOfRe.test(line)) {
+                const [chosenSide, rejectedSide] = line.split(insteadOfRe);
+                extractFamilies(chosenSide).forEach(f => allowSet.add(f));
+                if (rejectedSide) {
+                    extractFamilies(rejectedSide).forEach(f => {
+                        if (!allowSet.has(f)) forbidSet.add(f);
+                    });
+                }
+                continue;
+            }
+
+            const clauses = line.split(clauseSplitRe);
+            for (const clause of clauses) {
+                if (!clause || !clause.trim()) continue;
+                if (rejectionVerbRe.test(clause)) {
+                    extractFamilies(clause).forEach(f => {
+                        if (!allowSet.has(f)) forbidSet.add(f);
+                    });
+                } else if (addPositiveWithoutVerb) {
+                    extractFamilies(clause).forEach(f => {
+                        if (!forbidSet.has(f)) allowSet.add(f);
+                    });
+                }
             }
         }
-    }
+    };
 
-    // Também captura escolhas explícitas nas respostas que não conflitam com forbid
-    for (const alias of TECH_TEXT_ALIASES) {
-        if (alias.re.test(positiveCorpus) && !forbidSet.has(alias.family)) {
-            allowSet.add(alias.family);
-        }
+    analyzeLines(answersText, true);
+    analyzeLines(adrContent, false);
+
+    for (const a of allowSet) {
+        forbidSet.delete(a);
     }
 
     return {

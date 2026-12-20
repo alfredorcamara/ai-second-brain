@@ -86,6 +86,16 @@ function testGrillMetadataAndParser() {
         '- **stack_forbid**: mysql'
     ].join('\n');
     assert.strictEqual(governanceAdvanced.parseAdrStackRules(supersededAdr).forbid.length, 0, 'Superseded ADR must not enforce stack_forbid');
+
+    // 1d. Frases mistas na mesma linha ("Escolhemos PostgreSQL e descartamos MySQL", "Fastify em vez de Express")
+    const mixedSentenceMeta = governanceAdvanced.inferAdrStackMetadata(
+        'Node.js',
+        'Escolhemos PostgreSQL e descartamos MySQL.\nAdotado Fastify em vez de Express.',
+        ''
+    );
+    assert(mixedSentenceMeta.allow.includes('postgresql') && mixedSentenceMeta.allow.includes('fastify'), 'Chosen techs in mixed clauses must enter allow');
+    assert(mixedSentenceMeta.forbid.includes('mysql') && mixedSentenceMeta.forbid.includes('express'), 'Rejected techs in mixed clauses must enter forbid');
+    assert(!mixedSentenceMeta.forbid.includes('postgresql') && !mixedSentenceMeta.forbid.includes('fastify'), 'Chosen techs must NEVER leak into forbid');
 }
 
 function testDetectorsAndMcpIntegration() {
@@ -117,6 +127,9 @@ function testDetectorsAndMcpIntegration() {
                 '',
                 '## 2026-11-15 — Configurar reconexão e timeout no cliente Redis',
                 '**Aprendizado**: Sem maxRetriesPerRequest no Redis, workers travam em quedas de rede.',
+                '',
+                '## 2026-11-16 — How agents react to errors and express rules on pg 12',
+                '**Aprendizado**: Verbos comuns em inglês (react/express) e abreviação de página (pg 12) não são bibliotecas.',
                 ''
             ].join('\n'),
             'utf8'
@@ -222,8 +235,21 @@ function testDetectorsAndMcpIntegration() {
         const agingAlert = evalDotnet.alerts.find(a => a.ruleId === 'MEMORY_HYGIENE_AGING');
         assert(agingAlert && agingAlert.metrics.agedLessonsCount === 11, '11 lessons > 180 days old must trigger aging suggestion');
 
-        // 5. Imutabilidade byte-a-byte de PROJECT.md (`## Links & Governança`) nos 3 projetos!
-        for (const p of [projA, projB, projC]) {
+        // Garante que prosa inglesa ("react to errors", "express rules", "pg 12") NÃO gera falso positivo cruzado
+        const projProseCheck = createCanonicalProject(projectsDir, 'proj_react_only');
+        fs.writeFileSync(
+            path.join(projProseCheck.dir, 'package.json'),
+            JSON.stringify({ dependencies: { react: '^18.2.0', express: '^4.19.0', pg: '^8.11.0' } }, null, 2),
+            'utf8'
+        );
+        const evalProseCheck = governanceAlerts.evaluateAlerts(Object.assign({}, opts, { project: 'proj_react_only' }));
+        assert(
+            !evalProseCheck.alerts.some(a => a.ruleId === 'CROSS_PROJECT_LESSON'),
+            'Common English verbs ("react", "express") and "pg 12" in prose must NOT trigger false CROSS_PROJECT_LESSON'
+        );
+
+        // 5. Imutabilidade byte-a-byte de PROJECT.md (`## Links & Governança`) nos 4 projetos!
+        for (const p of [projA, projB, projC, projProseCheck]) {
             assert.strictEqual(
                 Buffer.compare(p.originalBytes, fs.readFileSync(p.projectMdPath)),
                 0,

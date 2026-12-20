@@ -695,8 +695,10 @@ function uniqueSessionFile(sessionsDir, base) {
     return candidate;
 }
 
+let sessionAtomicSeq = 0;
+
 function writeAtomic(filePath, content) {
-    const tmp = `${filePath}.tmp-${process.pid}`;
+    const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}-${++sessionAtomicSeq}`;
     fs.writeFileSync(tmp, content, 'utf-8');
     fs.renameSync(tmp, filePath);
 }
