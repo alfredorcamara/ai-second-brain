@@ -403,11 +403,16 @@ DIRETRIZES INEGOCIÁVEIS (ZERO FABRICAÇÃO):
     };
 }
 
+function invalidateSearchCache() {
+    recentVaultScanCache = { rootDir: '', ts: 0, vault: null };
+}
+
 module.exports = {
     normalizeText,
     extractKeywords,
     extractBestSnippet,
     classifyFileCategory,
     retrieveRelevantSnippets,
+    invalidateSearchCache,
     askBrain
 };

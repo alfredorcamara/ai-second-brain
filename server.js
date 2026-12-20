@@ -450,10 +450,24 @@ async function handleRequest(req, res) {
         return;
     }
 
-    // 3. Defesa contra CSRF / Cross-Origin Fetch: bloqueia origens externas
+    const parsedUrl = new URL(req.url, `http://${hostHeader}`);
+    const pathname = parsedUrl.pathname;
+
+    // 3. Defesa contra CSRF / Cross-Origin Fetch: bloqueia origens externas,
+    // preservando apenas navegação top-level GET para a UI estática (ex.: clique em <a href="http://localhost:3333"> no blog/GitHub)
     const originHeader = req.headers.origin ? String(req.headers.origin).trim() : '';
     const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-    if (secFetchSite === 'cross-site' || (originHeader && !ALLOWED_ORIGIN_RE.test(originHeader))) {
+    const secFetchMode = String(req.headers['sec-fetch-mode'] || '').trim().toLowerCase();
+    const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
+
+    const isSafeTopLevelStaticNav =
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !pathname.startsWith('/api/') &&
+        !originHeader &&
+        secFetchMode === 'navigate' &&
+        secFetchDest === 'document';
+
+    if ((secFetchSite === 'cross-site' && !isSafeTopLevelStaticNav) || (originHeader && !ALLOWED_ORIGIN_RE.test(originHeader))) {
         res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'Origem externa bloqueada pela política Zero-Trust local.' }));
         return;
@@ -472,9 +486,6 @@ async function handleRequest(req, res) {
         res.end();
         return;
     }
-
-    const parsedUrl = new URL(req.url, `http://${hostHeader}`);
-    const pathname = parsedUrl.pathname;
 
     if (pathname === '/favicon.ico') {
         res.writeHead(204);

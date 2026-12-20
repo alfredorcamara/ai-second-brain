@@ -250,6 +250,31 @@ async function testHttpZeroTrustSurface() {
         });
         assert.strictEqual(crossSiteTokenAttempt.status, 403, 'Cross-site token theft must be blocked');
 
+        // Navegação top-level legítima (<a href="http://localhost:3333"> clicado no blog/GitHub) -> 200 OK na UI, 403 em /api/
+        const externalLinkNavUi = await httpRequest({
+            hostname: '127.0.0.1',
+            port,
+            reqPath: '/',
+            headers: {
+                'Sec-Fetch-Site': 'cross-site',
+                'Sec-Fetch-Mode': 'navigate',
+                'Sec-Fetch-Dest': 'document'
+            }
+        });
+        assert.strictEqual(externalLinkNavUi.status, 200, 'Top-level browser link navigation to / must succeed');
+
+        const externalLinkNavApi = await httpRequest({
+            hostname: '127.0.0.1',
+            port,
+            reqPath: '/api/vault',
+            headers: {
+                'Sec-Fetch-Site': 'cross-site',
+                'Sec-Fetch-Mode': 'navigate',
+                'Sec-Fetch-Dest': 'document'
+            }
+        });
+        assert.strictEqual(externalLinkNavApi.status, 403, 'Cross-site navigate to /api/vault must still be blocked');
+
         const scriptIncludeTokenAttempt = await httpRequest({
             hostname: '127.0.0.1',
             port,

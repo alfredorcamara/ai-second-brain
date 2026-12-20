@@ -23,6 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const secretSanitizer = require('./secret-sanitizer');
 
 const GIT_TIMEOUT_MS = 8000;
 
@@ -59,19 +60,19 @@ function httpError(statusCode, message) {
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
 
 function cleanLine(value, max) {
-    return String(value == null ? '' : value)
+    const raw = String(value == null ? '' : value)
         .replace(CONTROL_CHARS_RE, '')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, max);
+        .trim();
+    return secretSanitizer.sanitizeSecrets(raw, { singleLine: true, maxLength: max });
 }
 
 function cleanMarkdown(value, max) {
-    return String(value == null ? '' : value)
+    const raw = String(value == null ? '' : value)
         .replace(CONTROL_CHARS_RE, '')
         .replace(/\r\n/g, '\n')
-        .trim()
-        .slice(0, max);
+        .trim();
+    return secretSanitizer.sanitizeSecrets(raw, { singleLine: false, maxLength: max });
 }
 
 function normalizeKey(text) {
