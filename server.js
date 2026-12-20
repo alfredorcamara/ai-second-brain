@@ -17,6 +17,7 @@ const { exec, execFile } = require('child_process');
 const { scanVault } = require('./scripts/scan-vault');
 const secretSanitizer = require('./scripts/secret-sanitizer');
 const governanceAlerts = require('./scripts/governance-alerts');
+const memoryQuarantine = require('./scripts/memory-quarantine');
 const groq = require('./scripts/groq-client');
 const aiGateway = require('./scripts/ai-gateway');
 const researchEngine = require('./scripts/research-engine');
@@ -220,6 +221,7 @@ function broadcastEvent(type, data) {
 // Watch workspace for changes in markdown files
 let debounceTimer = null;
 let telemetryWatchTimer = null;
+let quarantineWatchTimer = null;
 let watcherActive = false;
 let suppressWatcherUntil = 0;
 let isHealingWatcher = false;
@@ -232,6 +234,13 @@ function setupWatcher() {
             const norm = filename.replace(/\\/g, '/');
 
             // Eventos gravados pelo servidor MCP externo (VS Code, Visual Studio, Claude, Cursor)
+            if (norm.startsWith('.brain-telemetry/quarantine/')) {
+                clearTimeout(quarantineWatchTimer);
+                quarantineWatchTimer = setTimeout(() => {
+                    broadcastEvent('governance-updated', { kind: 'quarantine', time: Date.now() });
+                }, 250);
+                return;
+            }
             if (norm.startsWith('.brain-telemetry/') && norm.endsWith('.jsonl')) {
                 clearTimeout(telemetryWatchTimer);
                 telemetryWatchTimer = setTimeout(() => {
@@ -239,6 +248,7 @@ function setupWatcher() {
                 }, 250);
                 return;
             }
+            if (norm.startsWith('.brain-telemetry/')) return;
 
             if (isHealingWatcher || Date.now() < suppressWatcherUntil) return;
             if (norm.includes('node_modules') || norm.includes('.git') || norm.includes('/target/') || norm.includes('.__heal_') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
@@ -573,6 +583,110 @@ async function handleRequest(req, res) {
             }, { rootDir: ROOT_DIR });
 
             broadcastEvent('governance-updated', { action: 'settings', enabled: result.enabled, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    // ─── API: Quarentena Anti-Envenenamento de Memória & Revisão Humana (ADR-G015 · Fase 2) ───
+    if (pathname === '/api/governance/quarantine' && req.method === 'GET') {
+        try {
+            const projectFilter = (parsedUrl.searchParams.get('project') || '').trim();
+            const queue = memoryQuarantine.getQuarantineQueue({
+                rootDir: ROOT_DIR,
+                project: projectFilter || undefined
+            });
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify(queue));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/lessons/approve' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.approveLesson({
+                id: body.id,
+                title: body.title,
+                context: body.context,
+                learning: body.learning,
+                action: body.action
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            const vault = scanVault(ROOT_DIR);
+            updateSnapshotIfConfigured(vault);
+            broadcastEvent('vault-updated', { file: result.targetFile, eventType: 'lesson-approved', time: Date.now() });
+            broadcastEvent('governance-updated', { action: 'lesson-approved', id: result.id, time: Date.now() });
+
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/lessons/reject' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.rejectLesson({
+                id: body.id,
+                reason: body.reason
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            broadcastEvent('governance-updated', { action: 'lesson-rejected', id: result.id, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/sessions/review' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.reviewIdeSession({
+                project: body.project,
+                sessionKey: body.sessionKey,
+                decision: body.decision
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            const vault = scanVault(ROOT_DIR);
+            updateSnapshotIfConfigured(vault);
+            broadcastEvent('vault-updated', { project: result.project, eventType: 'ide-session-reviewed', time: Date.now() });
+            broadcastEvent('governance-updated', { action: 'ide-session-reviewed', sessionKey: result.sessionKey, time: Date.now() });
+
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify(result));
         } catch (err) {
