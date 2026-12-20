@@ -17,6 +17,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const auditLog = require('./audit-log');
 const secretSanitizer = require('./secret-sanitizer');
+const governanceAdvanced = require('./governance-advanced');
 
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
 const GIT_TIMEOUT_MS = 2500;
@@ -75,7 +76,10 @@ function defaultState() {
             dismissedCount: 0,
             byRule: {
                 STALE_CURRENT_STATE: { resolved: 0, dismissed: 0 },
-                UNLOGGED_ACTIVE_DAYS: { resolved: 0, dismissed: 0 }
+                UNLOGGED_ACTIVE_DAYS: { resolved: 0, dismissed: 0 },
+                ADR_STACK_DRIFT: { resolved: 0, dismissed: 0 },
+                CROSS_PROJECT_LESSON: { resolved: 0, dismissed: 0 },
+                MEMORY_HYGIENE_AGING: { resolved: 0, dismissed: 0 }
             }
         }
     };
@@ -282,18 +286,27 @@ function listValidProjects(projectsDir) {
     }
 }
 
-function computeRawProjectAlerts(projectName, projectDir, rootDir, thresholds, nowMs = Date.now()) {
+function computeRawProjectAlerts(projectName, projectDir, rootDir, thresholds, nowMs = Date.now(), context = {}) {
     const currentStatePath = path.join(projectDir, 'CURRENT_STATE.md');
     if (!fs.existsSync(currentStatePath)) return [];
 
+    const alerts = [];
+    const projectsDir = context.projectsDir || path.join(rootDir, 'projects');
+    const allProjects = Array.isArray(context.allProjects) ? context.allProjects : [];
+
+    // Pilares da Fase 4 (100% determinísticos sobre manifestos, ADRs e LESSONS_LEARNED.md — nunca alteram PROJECT.md)
+    const installedDeps = governanceAdvanced.scanProjectInstalledDependencies(projectDir);
+    alerts.push(...governanceAdvanced.detectAdrStackDrift(projectName, projectDir, installedDeps));
+    alerts.push(...governanceAdvanced.detectCrossProjectLessons(projectName, projectDir, allProjects, projectsDir, installedDeps));
+    alerts.push(...governanceAdvanced.detectMemoryHygieneAndAging(projectName, projectDir, { nowMs }));
+
     const gitInfo = readProjectCommitTimestamps(projectDir, rootDir);
     if (!gitInfo.commitTimestamps || gitInfo.commitTimestamps.length === 0) {
-        // Regra Anti-Ruído: 0 commits = 0 alertas
-        return [];
+        // Regra Anti-Ruído para detectores Git: 0 commits = 0 alertas de defasagem de commit/sessão
+        return alerts;
     }
 
     const nowSec = Math.floor(nowMs / 1000);
-    const alerts = [];
 
     // 1. Detector STALE_CURRENT_STATE
     let stateFileMtimeSec = 0;
@@ -454,7 +467,10 @@ function evaluateAlerts(options = {}) {
     for (const projName of targetProjects) {
         const projDir = path.join(paths.projectsDir, projName);
         const effThresholds = getEffectiveThresholds(state, projName);
-        const rawAlerts = computeRawProjectAlerts(projName, projDir, paths.rootDir, effThresholds, nowMs);
+        const rawAlerts = computeRawProjectAlerts(projName, projDir, paths.rootDir, effThresholds, nowMs, {
+            projectsDir: paths.projectsDir,
+            allProjects
+        });
         const currentRuleKeys = new Set(rawAlerts.map(a => a.ruleKey));
 
         // Verifica se alertas anteriormente vistos neste projeto foram RESOLVIDOS pelo desenvolvedor

@@ -20,6 +20,7 @@ const { RulesDecisionProvider, defaultDecisionProvider } = require('./decision-p
 const usageLedger = require('./usage-ledger');
 const { tr } = require('./i18n-cli');
 const { healProject } = require('./project-healer');
+const { enrichAdrWithStackMetadata } = require('./governance-advanced');
 
 function sanitizeProjectName(rawName) {
     if (!rawName || typeof rawName !== 'string') return '';
@@ -797,7 +798,11 @@ FORMATO DE RESPOSTA OBRIGATÓRIO (use EXATAMENTE os marcadores abaixo, sem JSON)
                 projectMd: projectMd || `# ${safeName}\n\n## Visão Geral\n${description}\n`,
                 architectureMd: architectureMd || `# ${safeName} — Arquitetura\n\n## Stack\n${stack}\n`,
                 currentStateMd: currentStateMd || `# ${safeName} — Estado Atual\n\n## Status\n🟢 Em Planejamento / Ativo\n`,
-                adrMd: adrMd || `# ADR-0001: Adoção da Stack Inicial\n\n## Status\nAceita\n`
+                adrMd: enrichAdrWithStackMetadata(
+                    adrMd || `# ADR-0001: Adoção da Stack Inicial\n\n## Status\nAceita\n`,
+                    stack,
+                    formattedQA
+                )
             },
             model: res1.model || res2.model || res3.model,
             provider: res1.provider || res2.provider || res3.provider
@@ -888,7 +893,11 @@ FORMATO DE RESPOSTA (JSON):
             projectMd: String(parsed.projectMd || parsed['PROJECT.md'] || parsed['project.md'] || parsed['project_md'] || parsed.project || '').trim(),
             architectureMd: String(parsed.architectureMd || parsed['ARCHITECTURE.md'] || parsed['architecture.md'] || parsed['architecture_md'] || parsed.architecture || '').trim(),
             currentStateMd: String(parsed.currentStateMd || parsed['CURRENT_STATE.md'] || parsed['current_state.md'] || parsed['current_state'] || parsed.currentState || '').trim(),
-            adrMd: String(parsed.adrMd || parsed['ADR-0001'] || parsed['ADR-0001.md'] || parsed['adr.md'] || parsed['adr_md'] || parsed.adr || '').trim()
+            adrMd: enrichAdrWithStackMetadata(
+                String(parsed.adrMd || parsed['ADR-0001'] || parsed['ADR-0001.md'] || parsed['adr.md'] || parsed['adr_md'] || parsed.adr || '').trim(),
+                stack,
+                formattedQA
+            ).trim()
         },
         model: result.model,
         provider: result.provider
@@ -1251,8 +1260,8 @@ ${description}
 2. Registrar a primeira decisão de arquitetura em \`DECISIONS/\`.
 `;
 
-    // 4. ADR-0001
-    const adrContent = (contracts && contracts.adrMd) || `# ADR-0001: Adoção da Stack Inicial (${stack})
+    // 4. ADR-0001 (com metadados opcionais determinísticos de stack — nunca altera PROJECT.md)
+    const rawAdrContent = (contracts && contracts.adrMd) || `# ADR-0001: Adoção da Stack Inicial (${stack})
 
 ## Status
 Aceita
@@ -1267,8 +1276,9 @@ Adotada a stack ${stack} para suportar os objetivos do sistema.
 Padronização de ambiente e suporte à governança de IA.
 
 ## Alternativas Consideradas
-Strotegias alternativas avaliadas durante o onboarding.
+Estratégias alternativas avaliadas durante o onboarding.
 `;
+    const adrContent = enrichAdrWithStackMetadata(rawAdrContent, stack, '');
 
     // 5. LESSONS_LEARNED.md
     const lessonsContent = `# ${safeName} — Lições Aprendidas

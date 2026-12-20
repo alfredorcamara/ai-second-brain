@@ -18723,6 +18723,19 @@ function escapeGovHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+function getGovAlertCtaLabel(alert, isEn) {
+    if (alert && alert.ctaAction === 'open_adr') {
+        return isEn ? '⚖️ Review Conflicting ADR' : '⚖️ Revisar ADR em Conflito';
+    }
+    if (alert && alert.ctaAction === 'open_doc') {
+        if (alert.ruleId === 'MEMORY_HYGIENE_AGING') {
+            return isEn ? '🧹 Review LESSONS_LEARNED' : '🧹 Revisar LESSONS_LEARNED';
+        }
+        return isEn ? '📘 View Related Lessons' : '📘 Ver Lições Relacionadas';
+    }
+    return isEn ? '⚡ Sync via Session Capture' : '⚡ Sincronizar via Session Capture';
+}
+
 function getGovDismissPresets(isEn) {
     return isEn
         ? [
@@ -18828,7 +18841,7 @@ function buildProactiveGovernanceHtml(alerts, payload, options = {}) {
                     </div>
                     <div class="gov-alert-actions">
                         <button type="button" class="gov-alert-cta" onclick="resolveGovernanceAlertNow('${regKey}')">
-                            ⚡ ${isEn ? 'Sync via Session Capture' : 'Sincronizar via Session Capture'}
+                            ${getGovAlertCtaLabel(alert, isEn)}
                         </button>
                         <button type="button" class="gov-alert-dismiss-btn" onclick="toggleDismissGovernanceReasons('${regKey}')">
                             ${showReasons ? (isEn ? 'Cancel' : 'Cancelar') : (isEn ? 'Dismiss' : 'Dispensar')}
@@ -19125,6 +19138,14 @@ async function reviewIdeSessionNow(sKey, decision) {
 async function resolveGovernanceAlertNow(regKey) {
     const alert = proactiveGovUiState.registry.get(regKey);
     if (!alert || !alert.project) return;
+
+    if ((alert.ctaAction === 'open_adr' || alert.ctaAction === 'open_doc') && alert.targetPath) {
+        if (typeof navigateTo === 'function') {
+            navigateTo(alert.targetPath);
+            return;
+        }
+    }
+
     if (currentView !== 'project-workspace' || currentProject !== alert.project) {
         await openProjectWorkspace(alert.project, 'overview');
     }
