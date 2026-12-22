@@ -12,8 +12,12 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const { exec } = require('child_process');
+const crypto = require('crypto');
+const { exec, execFile } = require('child_process');
 const { scanVault } = require('./scripts/scan-vault');
+const secretSanitizer = require('./scripts/secret-sanitizer');
+const governanceAlerts = require('./scripts/governance-alerts');
+const memoryQuarantine = require('./scripts/memory-quarantine');
 const groq = require('./scripts/groq-client');
 const aiGateway = require('./scripts/ai-gateway');
 const researchEngine = require('./scripts/research-engine');
@@ -217,18 +221,26 @@ function broadcastEvent(type, data) {
 // Watch workspace for changes in markdown files
 let debounceTimer = null;
 let telemetryWatchTimer = null;
+let quarantineWatchTimer = null;
 let watcherActive = false;
 let suppressWatcherUntil = 0;
 let isHealingWatcher = false;
 
 function setupWatcher() {
-    if (watcherActive) return;
+    if (watcherActive || process.env.BRAIN_NO_WATCHER === '1') return;
     try {
         fs.watch(ROOT_DIR, { recursive: true }, (eventType, filename) => {
             if (!filename) return;
             const norm = filename.replace(/\\/g, '/');
 
             // Eventos gravados pelo servidor MCP externo (VS Code, Visual Studio, Claude, Cursor)
+            if (norm.startsWith('.brain-telemetry/quarantine/')) {
+                clearTimeout(quarantineWatchTimer);
+                quarantineWatchTimer = setTimeout(() => {
+                    broadcastEvent('governance-updated', { kind: 'quarantine', time: Date.now() });
+                }, 250);
+                return;
+            }
             if (norm.startsWith('.brain-telemetry/') && norm.endsWith('.jsonl')) {
                 clearTimeout(telemetryWatchTimer);
                 telemetryWatchTimer = setTimeout(() => {
@@ -236,6 +248,7 @@ function setupWatcher() {
                 }, 250);
                 return;
             }
+            if (norm.startsWith('.brain-telemetry/')) return;
 
             if (isHealingWatcher || Date.now() < suppressWatcherUntil) return;
             if (norm.includes('node_modules') || norm.includes('.git') || norm.includes('/target/') || norm.includes('.__heal_') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
@@ -312,11 +325,161 @@ function readJsonBody(req) {
     });
 }
 
+// ─── Camada Zero-Trust Local (ADR-G015 · Fase 0) ───
+let brainSessionToken = crypto.randomBytes(32).toString('hex');
+
+function getBrainSessionToken() {
+    return brainSessionToken;
+}
+
+function rotateBrainSessionToken() {
+    brainSessionToken = crypto.randomBytes(32).toString('hex');
+    return brainSessionToken;
+}
+
+const ALLOWED_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+const ALLOWED_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+const SAFE_OPEN_FILE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.json']);
+
+function isLoopbackAddress(remoteAddress) {
+    const addr = String(remoteAddress || '').trim().toLowerCase();
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function timingSafeTokenMatch(provided, expected) {
+    if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+    const bufA = Buffer.from(provided, 'utf8');
+    const bufB = Buffer.from(expected, 'utf8');
+    if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function normalizeComparablePath(p) {
+    const resolved = path.resolve(p).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function getAllowedSystemRoots(rootDir = ROOT_DIR) {
+    const roots = [];
+    try {
+        roots.push(fs.realpathSync(rootDir));
+    } catch (_) {
+        roots.push(path.resolve(rootDir));
+    }
+
+    const projectsDir = path.join(rootDir, 'projects');
+    if (fs.existsSync(projectsDir)) {
+        try {
+            const entries = fs.readdirSync(projectsDir);
+            for (const entry of entries) {
+                if (entry.startsWith('.')) continue;
+                const full = path.join(projectsDir, entry);
+                try {
+                    const real = fs.realpathSync(full);
+                    if (fs.statSync(real).isDirectory()) {
+                        roots.push(real);
+                    }
+                } catch (_) {}
+            }
+        } catch (_) {}
+    }
+    return roots;
+}
+
+function isPathWithinAllowedRoots(realTargetPath, rootDir = ROOT_DIR) {
+    const normTarget = normalizeComparablePath(realTargetPath);
+    const allowedRoots = getAllowedSystemRoots(rootDir);
+    for (const root of allowedRoots) {
+        const normRoot = normalizeComparablePath(root);
+        if (normTarget === normRoot || normTarget.startsWith(normRoot + path.sep)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function resolveContainedSystemTarget(rawInputPath, rootDir = ROOT_DIR) {
+    const trimmed = String(rawInputPath || '').replace(/\0/g, '').trim();
+    if (!trimmed) {
+        return { ok: false, status: 400, error: 'Caminho não fornecido.' };
+    }
+    const candidate = path.isAbsolute(trimmed)
+        ? path.resolve(trimmed)
+        : path.resolve(rootDir, trimmed);
+
+    if (!fs.existsSync(candidate)) {
+        return { ok: false, status: 404, error: 'Caminho não encontrado no disco.' };
+    }
+
+    let realPath;
+    let stat;
+    try {
+        realPath = fs.realpathSync(candidate);
+        stat = fs.statSync(realPath);
+    } catch (_) {
+        return { ok: false, status: 404, error: 'Caminho inválido ou inacessível.' };
+    }
+
+    if (!isPathWithinAllowedRoots(realPath, rootDir)) {
+        return {
+            ok: false,
+            status: 403,
+            error: 'Acesso bloqueado: o caminho está fora do cofre do AI Second Brain e dos projetos vinculados.'
+        };
+    }
+
+    return { ok: true, realPath, stat };
+}
+
 async function handleRequest(req, res) {
-    // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    // 1. Defesa de Rede Local: rejeita qualquer conexão não-loopback
+    const remoteAddr = req.socket && req.socket.remoteAddress;
+    if (!isLoopbackAddress(remoteAddr)) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Acesso permitido exclusivamente a partir da máquina local (loopback).' }));
+        return;
+    }
+
+    // 2. Defesa contra DNS Rebinding: valida cabeçalho Host
+    const hostHeader = String(req.headers.host || '').trim();
+    if (!hostHeader || !ALLOWED_HOST_RE.test(hostHeader)) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Host não autorizado (proteção contra DNS Rebinding).' }));
+        return;
+    }
+
+    const parsedUrl = new URL(req.url, `http://${hostHeader}`);
+    const pathname = parsedUrl.pathname;
+
+    // 3. Defesa contra CSRF / Cross-Origin Fetch: bloqueia origens externas,
+    // preservando apenas navegação top-level GET para a UI estática (ex.: clique em <a href="http://localhost:3333"> no blog/GitHub)
+    const originHeader = req.headers.origin ? String(req.headers.origin).trim() : '';
+    const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+    const secFetchMode = String(req.headers['sec-fetch-mode'] || '').trim().toLowerCase();
+    const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
+
+    const isSafeTopLevelStaticNav =
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !pathname.startsWith('/api/') &&
+        !originHeader &&
+        secFetchMode === 'navigate' &&
+        secFetchDest === 'document';
+
+    if ((secFetchSite === 'cross-site' && !isSafeTopLevelStaticNav) || (originHeader && !ALLOWED_ORIGIN_RE.test(originHeader))) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Origem externa bloqueada pela política Zero-Trust local.' }));
+        return;
+    }
+
+    if (originHeader) {
+        res.setHeader('Access-Control-Allow-Origin', originHeader);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Brain-Token, X-Brain-Lang');
+        res.setHeader('Access-Control-Expose-Headers', 'X-Brain-Token-Invalid');
+    }
 
     if (req.method === 'OPTIONS') {
         res.writeHead(204);
@@ -324,12 +487,223 @@ async function handleRequest(req, res) {
         return;
     }
 
-    const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
-    const pathname = parsedUrl.pathname;
-
     if (pathname === '/favicon.ico') {
         res.writeHead(204);
         res.end();
+        return;
+    }
+
+    // Rota leve de saúde local para detecção de instância ativa (start-brain.bat)
+    if (pathname === '/api/health' && req.method === 'GET') {
+        res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+        });
+        res.end(JSON.stringify({ status: 'ok', app: 'ai-second-brain' }));
+        return;
+    }
+
+    // Bootstrap same-origin do token efêmero de sessão para o Cockpit local
+    if (pathname === '/api/auth/session' && req.method === 'GET') {
+        const secFetchMode = String(req.headers['sec-fetch-mode'] || '').trim().toLowerCase();
+        const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
+        if (secFetchMode === 'no-cors' || secFetchDest === 'script') {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: 'Modo de requisição não autorizado para sessão.' }));
+            return;
+        }
+        res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate'
+        });
+        res.end(JSON.stringify({ token: brainSessionToken }));
+        return;
+    }
+
+    // 4. Exige X-Brain-Token em todas as rotas mutáveis (POST / PUT / PATCH / DELETE)
+    const isMutatingMethod = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE';
+    if (isMutatingMethod) {
+        const providedToken = String(req.headers['x-brain-token'] || '').trim();
+        if (!timingSafeTokenMatch(providedToken, brainSessionToken)) {
+            res.writeHead(403, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'X-Brain-Token-Invalid': '1'
+            });
+            res.end(JSON.stringify({
+                error: 'Sessão local expirada ou token de segurança ausente.',
+                code: 'INVALID_BRAIN_TOKEN'
+            }));
+            return;
+        }
+    }
+
+    // ─── API: Governança Proativa Determinística (ADR-G015 · Fase 1 · 0 Tokens) ───
+    if (pathname === '/api/governance/alerts' && req.method === 'GET') {
+        try {
+            const projectFilter = (parsedUrl.searchParams.get('project') || '').trim();
+            const result = governanceAlerts.evaluateAlerts({
+                rootDir: ROOT_DIR,
+                project: projectFilter || undefined
+            });
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/alerts/dismiss' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = governanceAlerts.dismissAlert({
+                alertId: body.alertId,
+                project: body.project,
+                ruleId: body.ruleId,
+                reason: body.reason
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            broadcastEvent('governance-updated', { action: 'dismiss', alertId: result.alertId, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/settings' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = governanceAlerts.updateGovernanceSettings({
+                enabled: body.enabled,
+                thresholds: body.thresholds,
+                project: body.project,
+                projectThresholds: body.projectThresholds
+            }, { rootDir: ROOT_DIR });
+
+            broadcastEvent('governance-updated', { action: 'settings', enabled: result.enabled, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    // ─── API: Quarentena Anti-Envenenamento de Memória & Revisão Humana (ADR-G015 · Fase 2) ───
+    if (pathname === '/api/governance/quarantine' && req.method === 'GET') {
+        try {
+            const projectFilter = (parsedUrl.searchParams.get('project') || '').trim();
+            const queue = memoryQuarantine.getQuarantineQueue({
+                rootDir: ROOT_DIR,
+                project: projectFilter || undefined
+            });
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store'
+            });
+            res.end(JSON.stringify(queue));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/lessons/approve' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.approveLesson({
+                id: body.id,
+                title: body.title,
+                context: body.context,
+                learning: body.learning,
+                action: body.action
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            const vault = scanVault(ROOT_DIR);
+            updateSnapshotIfConfigured(vault);
+            broadcastEvent('vault-updated', { file: result.targetFile, eventType: 'lesson-approved', time: Date.now() });
+            broadcastEvent('governance-updated', { action: 'lesson-approved', id: result.id, time: Date.now() });
+
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/lessons/reject' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.rejectLesson({
+                id: body.id,
+                reason: body.reason
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            broadcastEvent('governance-updated', { action: 'lesson-rejected', id: result.id, time: Date.now() });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (pathname === '/api/governance/quarantine/sessions/review' && req.method === 'POST') {
+        try {
+            const body = await readJsonBody(req);
+            const result = memoryQuarantine.reviewIdeSession({
+                project: body.project,
+                sessionKey: body.sessionKey,
+                decision: body.decision
+            }, { rootDir: ROOT_DIR });
+
+            if (!result.ok) {
+                res.writeHead(result.status || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
+                return;
+            }
+
+            const vault = scanVault(ROOT_DIR);
+            updateSnapshotIfConfigured(vault);
+            broadcastEvent('vault-updated', { project: result.project, eventType: 'ide-session-reviewed', time: Date.now() });
+            broadcastEvent('governance-updated', { action: 'ide-session-reviewed', sessionKey: result.sessionKey, time: Date.now() });
+
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
         return;
     }
 
@@ -1738,47 +2112,36 @@ External repository linked to AI Second Brain.
     if (pathname === '/api/system/open-folder' && req.method === 'POST') {
         try {
             const body = await readJsonBody(req);
-            let targetPath = (body.path || '').trim();
-
-            if (!targetPath) {
-                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Caminho não fornecido.' }));
+            const check = resolveContainedSystemTarget(body.path, ROOT_DIR);
+            if (!check.ok) {
+                res.writeHead(check.status, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: check.error }));
                 return;
             }
 
-            if (!path.isAbsolute(targetPath)) {
-                targetPath = path.resolve(ROOT_DIR, targetPath);
-            }
-
-            if (!fs.existsSync(targetPath)) {
-                res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: `Caminho não encontrado no disco: ${targetPath}` }));
-                return;
-            }
-
-            const cleanPath = path.normalize(targetPath).replace(/["'`$|;&<>]/g, '');
-
-            if (process.platform === 'win32') {
-                const stat = fs.statSync(cleanPath);
-                console.log(`📂 [System] Abrindo pasta/arquivo no Windows Explorer: ${cleanPath}`);
-                if (stat.isDirectory()) {
-                    exec(`powershell.exe -NoProfile -Command "Invoke-Item -LiteralPath '${cleanPath.replace(/'/g, "''")}'"`, (err) => {
-                        if (err) {
-                            console.error('Falha Invoke-Item, tentando start/explorer:', err);
-                            exec(`cmd.exe /c start "" "${cleanPath}"`);
-                        }
-                    });
+            const { realPath, stat } = check;
+            if (process.env.BRAIN_SYSTEM_DRY_RUN !== '1') {
+                if (process.platform === 'win32') {
+                    console.log(`📂 [System] Abrindo pasta/seleção no Windows Explorer: ${realPath}`);
+                    if (stat.isDirectory()) {
+                        execFile('explorer.exe', [realPath], () => {});
+                    } else {
+                        execFile('explorer.exe', [`/select,${realPath}`], () => {});
+                    }
+                } else if (process.platform === 'darwin') {
+                    if (stat.isDirectory()) {
+                        execFile('open', [realPath], () => {});
+                    } else {
+                        execFile('open', ['-R', realPath], () => {});
+                    }
                 } else {
-                    exec(`explorer.exe /select,"${cleanPath}"`);
+                    const dirToOpen = stat.isDirectory() ? realPath : path.dirname(realPath);
+                    execFile('xdg-open', [dirToOpen], () => {});
                 }
-            } else if (process.platform === 'darwin') {
-                exec(`open -R "${cleanPath}"`);
-            } else {
-                exec(`xdg-open "${path.dirname(cleanPath)}"`);
             }
 
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ success: true, path: cleanPath }));
+            res.end(JSON.stringify({ success: true, path: realPath }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ error: err.message }));
@@ -1786,40 +2149,49 @@ External repository linked to AI Second Brain.
         return;
     }
 
-    // API: Abrir Arquivo no Sistema Operacional (Aplicativo Padrão)
+    // API: Abrir Arquivo no Sistema Operacional (Restrito a documentos do Cofre / Projetos Vinculados)
     if (pathname === '/api/system/open-file' && req.method === 'POST') {
         try {
             const body = await readJsonBody(req);
-            let targetPath = (body.path || '').trim();
+            const check = resolveContainedSystemTarget(body.path, ROOT_DIR);
+            if (!check.ok) {
+                res.writeHead(check.status, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: check.error }));
+                return;
+            }
 
-            if (!targetPath) {
+            const { realPath, stat } = check;
+            if (!stat.isFile()) {
                 res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Caminho não fornecido.' }));
+                res.end(JSON.stringify({ error: 'O caminho informado não é um arquivo.' }));
                 return;
             }
 
-            if (!path.isAbsolute(targetPath)) {
-                targetPath = path.resolve(ROOT_DIR, targetPath);
-            }
-
-            if (!fs.existsSync(targetPath)) {
-                res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: `Arquivo não encontrado no disco: ${targetPath}` }));
+            const ext = path.extname(realPath).toLowerCase();
+            if (!SAFE_OPEN_FILE_EXTENSIONS.has(ext) || secretSanitizer.isSensitiveFilePath(realPath)) {
+                res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({
+                    error: `Abertura bloqueada por segurança: apenas documentos (${Array.from(SAFE_OPEN_FILE_EXTENSIONS).join(', ')}) não sensíveis do cofre podem ser abertos.`
+                }));
                 return;
             }
 
-            const cleanPath = path.normalize(targetPath).replace(/["'`$|;&<>]/g, '');
-
-            if (process.platform === 'win32') {
-                exec(`cmd.exe /c start "" "${cleanPath}"`);
-            } else if (process.platform === 'darwin') {
-                exec(`open "${cleanPath}"`);
-            } else {
-                exec(`xdg-open "${cleanPath}"`);
+            if (process.env.BRAIN_SYSTEM_DRY_RUN !== '1') {
+                if (process.platform === 'win32') {
+                    execFile(
+                        'powershell.exe',
+                        ['-NoProfile', '-NonInteractive', '-Command', 'Invoke-Item -LiteralPath $args[0]', realPath],
+                        () => {}
+                    );
+                } else if (process.platform === 'darwin') {
+                    execFile('open', [realPath], () => {});
+                } else {
+                    execFile('xdg-open', [realPath], () => {});
+                }
             }
 
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ success: true, path: cleanPath }));
+            res.end(JSON.stringify({ success: true, path: realPath }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ error: err.message }));
@@ -1833,40 +2205,37 @@ External repository linked to AI Second Brain.
             const body = await readJsonBody(req);
             let targetPath = (body.path || '').trim();
             if (!targetPath && body.projectName) {
-                targetPath = path.join(ROOT_DIR, 'projects', body.projectName);
+                const safeProjectName = String(body.projectName).replace(/[\\/:*?"<>|\0]/g, '').trim();
+                targetPath = path.join(ROOT_DIR, 'projects', safeProjectName);
             }
             const preferredIde = (body.ide || 'code').toLowerCase(); // 'code', 'cursor', 'explorer'
 
-            if (!targetPath) {
+            const check = resolveContainedSystemTarget(targetPath, ROOT_DIR);
+            if (!check.ok) {
+                res.writeHead(check.status, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: check.error }));
+                return;
+            }
+
+            const { realPath, stat } = check;
+            if (!stat.isDirectory()) {
                 res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Caminho ou nome do projeto não fornecido.' }));
+                res.end(JSON.stringify({ error: 'O caminho do projeto deve ser um diretório válido.' }));
                 return;
             }
-
-            if (!path.isAbsolute(targetPath)) {
-                targetPath = path.resolve(ROOT_DIR, targetPath);
-            }
-
-            if (!fs.existsSync(targetPath)) {
-                res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: `Caminho não encontrado no disco: ${targetPath}` }));
-                return;
-            }
-
-            const cleanPath = path.normalize(targetPath).replace(/["'`$|;&<>]/g, '');
 
             if (preferredIde === 'explorer' || preferredIde === 'pasta') {
-                if (process.platform === 'win32') {
-                    exec(`powershell.exe -NoProfile -Command "Invoke-Item -LiteralPath '${cleanPath.replace(/'/g, "''")}'"`, (err) => {
-                        if (err) exec(`cmd.exe /c start "" "${cleanPath}"`);
-                    });
-                } else if (process.platform === 'darwin') {
-                    exec(`open "${cleanPath}"`);
-                } else {
-                    exec(`xdg-open "${cleanPath}"`);
+                if (process.env.BRAIN_SYSTEM_DRY_RUN !== '1') {
+                    if (process.platform === 'win32') {
+                        execFile('explorer.exe', [realPath], () => {});
+                    } else if (process.platform === 'darwin') {
+                        execFile('open', [realPath], () => {});
+                    } else {
+                        execFile('xdg-open', [realPath], () => {});
+                    }
                 }
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ success: true, path: cleanPath, ide: 'explorer' }));
+                res.end(JSON.stringify({ success: true, path: realPath, ide: 'explorer' }));
                 return;
             }
 
@@ -1883,33 +2252,33 @@ External repository linked to AI Second Brain.
             };
             const ideCmd = ideCommandMap[preferredIde] || 'code';
 
-            console.log(`💻 [System] Abrindo projeto na IDE (${ideCmd}): ${cleanPath}`);
+            console.log(`💻 [System] Abrindo projeto na IDE (${ideCmd}): ${realPath}`);
 
-            if (process.platform === 'win32') {
-                exec(`cmd.exe /c ${ideCmd} "${cleanPath}"`, (err) => {
-                    if (err) {
-                        console.warn(`⚠️ [System] Falha ao abrir com ${ideCmd}, tentando fallback para code/explorer:`, err.message);
-                        if (ideCmd !== 'code') {
-                            exec(`cmd.exe /c code "${cleanPath}"`, (err2) => {
-                                if (err2) exec(`cmd.exe /c start "" "${cleanPath}"`);
+            if (process.env.BRAIN_SYSTEM_DRY_RUN !== '1') {
+                if (process.platform === 'win32') {
+                    execFile('cmd.exe', ['/d', '/s', '/c', `${ideCmd}.cmd`, realPath], (err) => {
+                        if (err) {
+                            execFile('cmd.exe', ['/d', '/s', '/c', ideCmd, realPath], (errMain) => {
+                                if (errMain) {
+                                    console.warn(`⚠️ [System] Falha ao abrir com ${ideCmd}, tentando fallback para code/explorer:`, errMain.message);
+                                    execFile('explorer.exe', [realPath], () => {});
+                                }
                             });
-                        } else {
-                            exec(`cmd.exe /c start "" "${cleanPath}"`);
                         }
-                    }
-                });
-            } else if (process.platform === 'darwin') {
-                exec(`${ideCmd} "${cleanPath}"`, (err) => {
-                    if (err) exec(`open "${cleanPath}"`);
-                });
-            } else {
-                exec(`${ideCmd} "${cleanPath}"`, (err) => {
-                    if (err) exec(`xdg-open "${cleanPath}"`);
-                });
+                    });
+                } else if (process.platform === 'darwin') {
+                    execFile(ideCmd, [realPath], (err) => {
+                        if (err) execFile('open', [realPath], () => {});
+                    });
+                } else {
+                    execFile(ideCmd, [realPath], (err) => {
+                        if (err) execFile('xdg-open', [realPath], () => {});
+                    });
+                }
             }
 
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ success: true, path: cleanPath, ide: ideCmd }));
+            res.end(JSON.stringify({ success: true, path: realPath, ide: ideCmd }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ error: err.message }));
@@ -3442,28 +3811,57 @@ External repository linked to AI Second Brain.
     }
 
 
-    // Static Files: docs/brain-ui
-    let relativeFile = pathname === '/' ? '/index.html' : pathname;
-    let filePath = path.join(UI_DIR, relativeFile);
+    // Static Files: docs/brain-ui (bloqueia dotfiles / diretórios ocultos como /.env, /.git, /.brain-telemetry)
+    let decodedPathname;
+    try {
+        decodedPathname = decodeURIComponent(pathname);
+    } catch (_) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('400 — URL malformada');
+        return;
+    }
+
+    const pathSegments = decodedPathname.split(/[\\/]+/).filter(Boolean);
+    if (decodedPathname.includes('\0') || pathSegments.some(seg => seg === '..' || seg.startsWith('.'))) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('403 — Acesso negado a arquivos ocultos ou caminhos inválidos');
+        return;
+    }
+
+    let relativeFile = decodedPathname === '/' ? '/index.html' : decodedPathname;
+    const normUiRoot = normalizeComparablePath(UI_DIR);
+    const normVaultRoot = normalizeComparablePath(ROOT_DIR);
+
+    let filePath = path.resolve(UI_DIR, '.' + relativeFile);
+    if (normalizeComparablePath(filePath) !== normUiRoot && !normalizeComparablePath(filePath).startsWith(normUiRoot + path.sep)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('403 — Caminho fora do diretório permitido');
+        return;
+    }
 
     if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
         filePath = path.join(filePath, 'index.html');
     }
 
     if (!fs.existsSync(filePath)) {
-        if (pathname.startsWith('/brain-ui/')) {
-            const bCandidate = path.join(UI_DIR, pathname.replace(/^\/brain-ui\//, '/'));
-            if (fs.existsSync(bCandidate)) {
+        if (decodedPathname.startsWith('/brain-ui/')) {
+            const bCandidate = path.resolve(UI_DIR, '.' + decodedPathname.replace(/^\/brain-ui\//, '/'));
+            if ((normalizeComparablePath(bCandidate) === normUiRoot || normalizeComparablePath(bCandidate).startsWith(normUiRoot + path.sep)) && fs.existsSync(bCandidate)) {
                 filePath = bCandidate;
             }
         }
         if (!fs.existsSync(filePath)) {
-            let rootCandidate = path.join(ROOT_DIR, relativeFile);
-            if (fs.existsSync(rootCandidate) && rootCandidate.startsWith(ROOT_DIR)) {
+            let rootCandidate = path.resolve(ROOT_DIR, '.' + relativeFile);
+            const normCandidate = normalizeComparablePath(rootCandidate);
+            if (
+                (normCandidate === normVaultRoot || normCandidate.startsWith(normVaultRoot + path.sep)) &&
+                !secretSanitizer.isSensitiveFilePath(rootCandidate) &&
+                fs.existsSync(rootCandidate)
+            ) {
                 if (fs.statSync(rootCandidate).isDirectory()) {
                     rootCandidate = path.join(rootCandidate, 'index.html');
                 }
-                if (fs.existsSync(rootCandidate)) {
+                if (fs.existsSync(rootCandidate) && !secretSanitizer.isSensitiveFilePath(rootCandidate)) {
                     filePath = rootCandidate;
                 }
             }
@@ -3535,6 +3933,7 @@ External repository linked to AI Second Brain.
 }
 
 function openBrowser(url) {
+    if (process.env.BRAIN_NO_OPEN_BROWSER === '1') return;
     if (process.platform === 'win32') {
         exec(`start ${url}`);
     } else if (process.platform === 'darwin') {
@@ -3544,77 +3943,166 @@ function openBrowser(url) {
     }
 }
 
+function probeExistingBrainInstance(port, callback) {
+    const checkHost = (host, onFail) => {
+        const req = http.get({
+            hostname: host,
+            port,
+            path: '/api/health',
+            timeout: 1500,
+            headers: { Host: `localhost:${port}` }
+        }, (res) => {
+            let raw = '';
+            res.on('data', chunk => { raw += chunk; });
+            res.on('end', () => {
+                try {
+                    const data = JSON.parse(raw || '{}');
+                    if (res.statusCode === 200 && data && data.app === 'ai-second-brain') {
+                        return callback(true);
+                    }
+                } catch (_) {}
+                onFail();
+            });
+        });
+        req.on('timeout', () => { req.destroy(); onFail(); });
+        req.on('error', () => onFail());
+    };
+
+    checkHost('127.0.0.1', () => {
+        checkHost('::1', () => callback(false));
+    });
+}
+
 function startServer(port, maxAttempts = 10) {
-    const server = http.createServer(handleRequest);
+    if (maxAttempts <= 0) {
+        console.error(i18nCli.tr('❌ Não foi possível encontrar uma porta livre.', '❌ Could not find a free port.'));
+        return null;
+    }
 
-    server.on('error', (err) => {
-        if (err.code === 'EADDRINUSE') {
-            // Check if our server is already answering on this port
-            const checkReq = http.get(`http://localhost:${port}/api/vault`, (res) => {
-                if (res.statusCode === 200) {
-                    console.log('\n🧠 ═══════════════════════════════════════════════════════');
+    const serverV4 = http.createServer(handleRequest);
+    let serverV6 = null;
+    let announced = false;
+
+    const handlePortConflict = () => {
+        try { serverV4.close(); } catch (_) {}
+        if (serverV6) {
+            try { serverV6.close(); } catch (_) {}
+        }
+        probeExistingBrainInstance(port, (isOurServer) => {
+            if (isOurServer) {
+                console.log('\n🧠 ═══════════════════════════════════════════════════════');
+                console.log(i18nCli.tr(
+                    `   🟢 O AI SECOND BRAIN JÁ ESTÁ EM EXECUÇÃO NA PORTA ${port}!`,
+                    `   🟢 AI SECOND BRAIN IS ALREADY RUNNING ON PORT ${port}!`
+                ));
+                console.log(`   🔗 URL: http://localhost:${port}`);
+                console.log('═══════════════════════════════════════════════════════════\n');
+                openBrowser(`http://localhost:${port}`);
+                return;
+            }
+            console.log(i18nCli.tr(
+                `⚠️ Porta ${port} ocupada. Tentando porta ${port + 1}...`,
+                `⚠️ Port ${port} busy. Trying port ${port + 1}...`
+            ));
+            startServer(port + 1, maxAttempts - 1);
+        });
+    };
+
+    const announceReady = (actualPort) => {
+        if (announced) return;
+        announced = true;
+        const url = `http://localhost:${actualPort}`;
+        if (process.env.BRAIN_QUIET_TEST !== '1') {
+            console.log('\n🧠 ═══════════════════════════════════════════════════════');
+            console.log(i18nCli.tr(
+                `   AI SECOND BRAIN — SERVIDOR AO VIVO EM EXECUÇÃO`,
+                `   AI SECOND BRAIN — LIVE SERVER RUNNING`
+            ));
+            console.log(`   🔗 URL: ${url} (Loopback Local Protegido: 127.0.0.1 / ::1)`);
+            console.log(i18nCli.tr(
+                '   📂 Varrendo todos os arquivos e subpastas em tempo real',
+                '   📂 Scanning all files and subfolders in real time'
+            ));
+            console.log(i18nCli.tr(
+                '   ⭐ Apoie no GitHub: https://github.com/alfredorcamara/ai-second-brain',
+                '   ⭐ Star on GitHub: https://github.com/alfredorcamara/ai-second-brain'
+            ));
+            console.log('═══════════════════════════════════════════════════════════\n');
+            // Auto-cura inicial dos contratos de projetos no boot do servidor
+            try {
+                const startupHeal = healAllProjects(ROOT_DIR);
+                if (startupHeal.totalHealed > 0) {
                     console.log(i18nCli.tr(
-                        `   🟢 O AI SECOND BRAIN JÁ ESTÁ EM EXECUÇÃO NA PORTA ${port}!`,
-                        `   🟢 AI SECOND BRAIN IS ALREADY RUNNING ON PORT ${port}!`
+                        `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contrato(s)/link(s) normalizado(s) automaticamente em projects/:`,
+                        `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contract(s)/link(s) automatically normalized in projects/:`
                     ));
-                    console.log(`   🔗 URL: http://localhost:${port}`);
-                    console.log('═══════════════════════════════════════════════════════════\n');
-                    openBrowser(`http://localhost:${port}`);
-                    return;
+                    startupHeal.renamed.forEach(r => console.log(`   • ${r.file}: ${r.from} -> ${r.to}`));
+                    startupHeal.fixedLinks.forEach(f => console.log(`   • ${f.file}: ${f.from} -> ${f.to}`));
+                    console.log('');
                 }
-                // Port busy with something else, try next port
-                console.log(i18nCli.tr(
-                    `⚠️ Porta ${port} ocupada. Tentando porta ${port + 1}...`,
-                    `⚠️ Port ${port} busy. Trying port ${port + 1}...`
-                ));
-                startServer(port + 1, maxAttempts - 1);
-            });
+            } catch (_) {}
+        }
+        setupWatcher();
+        openBrowser(url);
+    };
 
-            checkReq.on('error', () => {
-                console.log(i18nCli.tr(
-                    `⚠️ Porta ${port} em uso (soquete fechando). Tentando porta ${port + 1}...`,
-                    `⚠️ Port ${port} in use (socket closing). Trying port ${port + 1}...`
-                ));
-                startServer(port + 1, maxAttempts - 1);
-            });
+    serverV4.on('error', (err) => {
+        if (err.code === 'EADDRINUSE') {
+            handlePortConflict();
         } else {
             console.error(i18nCli.tr('❌ Erro no servidor:', '❌ Server error:'), err);
         }
     });
 
-    server.listen(port, () => {
-        const url = `http://localhost:${port}`;
-        console.log('\n🧠 ═══════════════════════════════════════════════════════');
-        console.log(i18nCli.tr(
-            `   AI SECOND BRAIN — SERVIDOR AO VIVO EM EXECUÇÃO`,
-            `   AI SECOND BRAIN — LIVE SERVER RUNNING`
-        ));
-        console.log(`   🔗 URL: ${url}`);
-        console.log(i18nCli.tr(
-            '   📂 Varrendo todos os arquivos e subpastas em tempo real',
-            '   📂 Scanning all files and subfolders in real time'
-        ));
-        console.log(i18nCli.tr(
-            '   ⭐ Apoie no GitHub: https://github.com/alfredorcamara/ai-second-brain',
-            '   ⭐ Star on GitHub: https://github.com/alfredorcamara/ai-second-brain'
-        ));
-        console.log('═══════════════════════════════════════════════════════════\n');
-        // Auto-cura inicial dos contratos de projetos no boot do servidor
-        try {
-            const startupHeal = healAllProjects(ROOT_DIR);
-            if (startupHeal.totalHealed > 0) {
-                console.log(i18nCli.tr(
-                    `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contrato(s)/link(s) normalizado(s) automaticamente em projects/:`,
-                    `🛠️  [Auto-Heal] ${startupHeal.totalHealed} contract(s)/link(s) automatically normalized in projects/:`
-                ));
-                startupHeal.renamed.forEach(r => console.log(`   • ${r.file}: ${r.from} -> ${r.to}`));
-                startupHeal.fixedLinks.forEach(f => console.log(`   • ${f.file}: ${f.from} -> ${f.to}`));
-                console.log('');
+    // Escuta estritamente em loopback local (127.0.0.1 + ::1) — zero exposição à rede Wi-Fi/LAN
+    serverV4.listen(port, '127.0.0.1', () => {
+        const actualPort = serverV4.address().port;
+        serverV6 = http.createServer(handleRequest);
+        serverV6.on('error', (err6) => {
+            if (err6.code === 'EADDRINUSE') {
+                handlePortConflict();
+            } else if (err6.code === 'EAFNOSUPPORT' || err6.code === 'EADDRNOTAVAIL') {
+                // Ambiente sem IPv6 habilitado: segue normalmente apenas com 127.0.0.1
+                serverV6 = null;
+                announceReady(actualPort);
+            } else {
+                console.warn('⚠️ [IPv6 Loopback] Aviso:', err6.message);
+                announceReady(actualPort);
             }
-        } catch (_) {}
-        setupWatcher();
-        openBrowser(url);
+        });
+        serverV6.listen(actualPort, '::1', () => {
+            announceReady(actualPort);
+        });
     });
+
+    return {
+        close(cb) {
+            let pending = serverV6 ? 2 : 1;
+            const done = () => {
+                pending--;
+                if (pending <= 0 && typeof cb === 'function') cb();
+            };
+            try { serverV4.close(done); } catch (_) { done(); }
+            if (serverV6) {
+                try { serverV6.close(done); } catch (_) { done(); }
+            }
+        },
+        getPort() {
+            const addr = serverV4.address();
+            return addr ? addr.port : port;
+        }
+    };
 }
 
-startServer(INITIAL_PORT);
+if (require.main === module) {
+    startServer(INITIAL_PORT);
+}
+
+module.exports = {
+    handleRequest,
+    startServer,
+    getBrainSessionToken,
+    rotateBrainSessionToken,
+    resolveContainedSystemTarget,
+    isPathWithinAllowedRoots
+};

@@ -89,6 +89,7 @@ Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
 - **Antes de criar páginas, formulários, endpoints ou alterar código relevante:** chame automaticamente \`get_project_context(project="${projectName}", topic="<resumo da tarefa>")\` para receber contexto cirúrgico sem precisar varrer o repositório inteiro.
 - **Para dúvidas técnicas, padrões ou histórico:** use \`search_brain\` ou \`get_research_summary\` antes de ler múltiplos arquivos.
 - **Antes de sugerir chamadas a LLMs ou regras de decisão:** consulte \`check_decision_gate\` (0ms).
+- **Quando o desenvolvedor corrigir um erro recorrente, convenção ou desvio arquitetural:** proponha a lição em quarentena com \`propose_lesson\` para aprovação em 1 clique no Cockpit.
 - **Ao concluir uma entrega relevante:** registre um resumo conciso com \`log_dev_session\`.
 `,
 `# Instructions for ${meta.tool} — ${projectName}
@@ -126,6 +127,7 @@ When the **\`ai-second-brain\`** MCP server is available in this IDE:
 - **Before creating pages, forms, endpoints, or making meaningful code changes:** automatically call \`get_project_context(project="${projectName}", topic="<short task summary>")\` to receive surgical context without scanning the whole repository.
 - **For technical questions, patterns, or prior research:** call \`search_brain\` or \`get_research_summary\` before reading multiple files.
 - **Before proposing LLM calls or decision logic:** call \`check_decision_gate\` (0ms).
+- **When the developer corrects a recurring mistake, convention, or architectural drift:** queue a lesson draft via \`propose_lesson\` for 1-click human approval in the Cockpit.
 - **When finishing a meaningful task:** call \`log_dev_session\` with a concise summary.
 `);
 }

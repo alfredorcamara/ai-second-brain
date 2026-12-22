@@ -134,6 +134,29 @@
 - **Motivo**: Elimina o atrito de esperar e clicar manualmente em limites temporários (ex.: TPM da Groq durante a Síntese em Tempo Real), preservando arquivos já salvos, previsibilidade visual e segurança total contra loops ou execuções fantasmas.
 - **Detalhes**: Ver `scripts/ai-error-decision-provider.js`, `scripts/test-ai-error-jev.js`, `docs/brain-ui/app.js` e `docs/brain-ui/style.css`.
 
+## ADR-G015: Blindagem Local Zero-Trust, Governança Proativa Determinística e Quarentena Anti-Envenenamento de Memória
+- **Status**: Aceita
+- **Data**: 2026-12-20
+- **Descrição**: Evolução do AI Second Brain como infraestrutura de memória e governança para desenvolvedores (rejeitando o escopo de assistente pessoal genérico), estruturada em quatro pilares:
+  1. **Blindagem de Superfície Local (`server.js`, `scripts/secret-sanitizer.js` & `scripts/brain-mcp.js`)**:
+     - Escuta HTTP restrita a loopback local (`127.0.0.1` / `::1`) com validação estrita de `Host` e `Origin` (defesa contra CSRF cross-site e DNS Rebinding), preservando acesso transparente via sessão local e TeamViewer.
+     - Token efêmero de sessão (`X-Brain-Token`) gerado em memória a cada boot do servidor, injetado exclusivamente no Cockpit local e validado automaticamente em todas as rotas mutáveis (`POST`), com renovação transparente no frontend caso o servidor reinicie e rota leve `/api/health` para o reuso de porta do `start-brain.bat`.
+     - Restrição de `/api/system/open-file` a arquivos contidos em `ROOT_DIR` ou raízes reais de projetos vinculados (`projects/`), com allowlist estrita de extensões documentais (`.md`, `.txt`, `.json`) e bloqueio absoluto de executáveis/scripts (`.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.msi`, `.lnk`).
+     - Higienização mandatória de segredos, teto de payload e marcação de proveniência `[status: unreviewed]` em entradas gravadas via `log_dev_session` no MCP.
+  2. **Motor Proativo de Governança Determinística**:
+     - Execução 100% determinística via regras (0ms de latência de rede, zero tokens consumidos e zero dependências npm), alimentada pela telemetria Git e pelos contratos de `projects/<nome>/` (**mantendo `PROJECT.md` e a seção `## Links & Governança` 100% somente leitura**).
+     - Entrega dual a partir da mesma fonte canônica: cards acionáveis em 1 clique no Cockpit (via SSE) e injeção direta no retorno de `get_project_context` no MCP (limitada aos 3 alertas mais críticos por sessão, apenas com metadados estruturados e sem texto bruto de commits externos).
+     - Limiares globais padrão sobrescritíveis por projeto exclusivamente em configuração dedicada (`brain.config.json` / `.brain-telemetry/`): `🟡 Atenção` a partir de 10 commits sem atualizar `CURRENT_STATE.md` ou 7 dias com commits sem sessão registrada; `🔴 Importante` a partir de 25 commits ou 21 dias. Projetos sem novos commits permanecem com zero alertas.
+     - Telemetria local de utilidade (resolvidos vs. dispensados com motivo) e chave mestre (*kill switch*) para pausar o motor a qualquer momento.
+  3. **Aprendizado por Correções com Defesa Anti-Envenenamento de Memória (`propose_lesson`)**:
+     - Canal estruturado para agentes proporem lições aprendidas após correções do desenvolvedor, operando estritamente em **quarentena** (`.brain-telemetry/quarantine/lessons/`): nenhuma proposta de agente ou IA entra em `LESSONS_LEARNED.md` ou é reentregue a outros agentes antes de aprovação humana explícita no Cockpit.
+     - Registro obrigatório de proveniência (`authorType: human | agent | ai-draft`, `approvedAt`), varredura determinística contra padrões de *prompt injection*, limite de propostas por sessão, demarcação explícita de memória entregue via MCP como dados de referência e log de auditoria local *append-only* (`.brain-telemetry/audit.jsonl`).
+  4. **Busca Determinística BM25 + Glossário Bilíngue (`scripts/brain-search.js`)**:
+     - Evolução do motor de recuperação textual para ranqueamento BM25 em JavaScript puro combinado com expansão de sinônimos técnicos PT ⇄ EN derivados do glossário do cofre, mantendo compatibilidade universal com provedores sem API de embeddings (como Groq Cloud e Anthropic) e zero dependências externas. Índices vetoriais permanecem como camada opcional futura, estritamente derivada/reconstruível em cache.
+- **Motivo**: Capturar os ganhos reais de proatividade, aprendizado contínuo e recuperação contextual sem descaracterizar o posicionamento agnóstico da plataforma e fechando vetores críticos de ataque local e de envenenamento persistente de contexto entre sessões de IA.
+- **Detalhes**: Ver `server.js`, `scripts/secret-sanitizer.js`, `scripts/brain-mcp.js`, `docs/brain-ui/app.js` e `scripts/test-security.js`.
+
+
 
 
 

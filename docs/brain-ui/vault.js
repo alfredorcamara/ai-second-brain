@@ -3,6 +3,106 @@
 // Handles file discovery, markdown parsing, live sync
 // ═══════════════════════════════════════════════════
 
+// ── Zero-Trust Local Session Token Interceptor (ADR-G015 · Fase 0) ──
+(function installBrainSecureFetch() {
+    if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__brainSecureFetchInstalled) {
+        return;
+    }
+    window.__brainSecureFetchInstalled = true;
+
+    const nativeFetch = window.fetch.bind(window);
+    let cachedSessionToken = '';
+    let inflightTokenPromise = null;
+
+    function isLocalHost() {
+        const h = window.location && window.location.hostname;
+        return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+    }
+
+    function isSameOriginApiUrl(rawUrl) {
+        if (!rawUrl || typeof rawUrl !== 'string') return false;
+        if (rawUrl.startsWith('/api/')) return true;
+        try {
+            const parsed = new URL(rawUrl, window.location.origin);
+            return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/');
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function ensureBrainSessionToken(forceRefresh = false) {
+        if (!isLocalHost()) return '';
+        if (cachedSessionToken && !forceRefresh) return cachedSessionToken;
+        if (inflightTokenPromise) return inflightTokenPromise;
+
+        inflightTokenPromise = (async () => {
+            try {
+                const res = await nativeFetch('/api/auth/session', {
+                    method: 'GET',
+                    cache: 'no-store'
+                });
+                if (res && res.ok) {
+                    const data = await res.json();
+                    cachedSessionToken = (data && typeof data.token === 'string') ? data.token : '';
+                }
+            } catch (_) {
+                // Servidor offline / modo snapshot estático
+            } finally {
+                inflightTokenPromise = null;
+            }
+            return cachedSessionToken;
+        })();
+
+        return inflightTokenPromise;
+    }
+
+    window.__ensureBrainSessionToken = ensureBrainSessionToken;
+
+    window.fetch = async function brainSecureFetch(input, init) {
+        const rawUrl = typeof input === 'string'
+            ? input
+            : (input && typeof input.url === 'string' ? input.url : '');
+
+        if (!isLocalHost() || !isSameOriginApiUrl(rawUrl) || rawUrl.includes('/api/auth/session') || rawUrl.includes('/api/health')) {
+            return nativeFetch(input, init);
+        }
+
+        const method = String(
+            (init && init.method) ||
+            (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+
+        const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+        if (!isMutating) {
+            return nativeFetch(input, init);
+        }
+
+        const token = await ensureBrainSessionToken(false);
+        const buildInitWithToken = (tok) => {
+            const baseHeaders = (init && init.headers)
+                ? init.headers
+                : (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
+            const headers = new Headers(baseHeaders);
+            if (tok) headers.set('X-Brain-Token', tok);
+            return Object.assign({}, init || {}, { headers });
+        };
+
+        const res = await nativeFetch(input, buildInitWithToken(token));
+
+        // Auto-recuperação transparente caso o servidor tenha sido reiniciado com a aba aberta
+        if (res && res.status === 403 && res.headers && res.headers.get('X-Brain-Token-Invalid') === '1') {
+            if (init && init.signal && init.signal.aborted) return res;
+            cachedSessionToken = '';
+            const freshToken = await ensureBrainSessionToken(true);
+            if (freshToken) {
+                return nativeFetch(input, buildInitWithToken(freshToken));
+            }
+        }
+
+        return res;
+    };
+})();
+
 class VaultManager {
     constructor() {
         this.mode = 'snapshot'; // 'live' | 'folder' | 'snapshot'
@@ -70,6 +170,9 @@ class VaultManager {
                 }
                 this._setData(vaultData);
                 this._setupSSE();
+                if (typeof window !== 'undefined' && typeof window.__ensureBrainSessionToken === 'function') {
+                    window.__ensureBrainSessionToken(false);
+                }
                 console.log('🟢 [Vault] Conectado ao Servidor Ao Vivo (/api/vault)');
                 return true;
             }
@@ -176,6 +279,14 @@ class VaultManager {
                     const info = JSON.parse(event.data);
                     if (typeof window.handleUsageTelemetryUpdated === 'function') {
                         window.handleUsageTelemetryUpdated(info);
+                    }
+                } catch (e) {}
+            });
+            this.eventSource.addEventListener('governance-updated', (event) => {
+                try {
+                    const info = JSON.parse(event.data);
+                    if (typeof window.handleGovernanceUpdated === 'function') {
+                        window.handleGovernanceUpdated(info);
                     }
                 } catch (e) {}
             });

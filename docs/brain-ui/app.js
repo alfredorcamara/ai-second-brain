@@ -779,6 +779,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.log('🔄 [App] Recarregando interface após atualização do Vault:', info);
             refreshApp();
         };
+        if (typeof refreshProactiveGovernanceAlerts === 'function') {
+            refreshProactiveGovernanceAlerts();
+        }
     }
 
     // 3. Atualiza componentes com os dados mais recentes do disco
@@ -3065,6 +3068,9 @@ function refreshApp() {
     buildSidebar();
     buildStats();
     renderDashboardProjects();
+    if (typeof refreshProactiveGovernanceAlerts === 'function') {
+        refreshProactiveGovernanceAlerts();
+    }
 
     if (graph) {
         let nodes = (window.VAULT && window.VAULT.data && window.VAULT.data.graphNodes) || [];
@@ -8048,6 +8054,8 @@ function renderProjectOverviewTab() {
             </div>
         </div>
 
+        <div id="pwProactiveGovernanceSlotOverview" class="gov-sentinel-slot" data-no-i18n></div>
+
         <div class="pw-overview-grid">
             <!-- Card 1: Visão Geral & Contratos -->
             <div class="pw-card">
@@ -8322,6 +8330,9 @@ function renderProjectOverviewTab() {
             </div>
         </div>
     `;
+    if (typeof renderProactiveGovernanceSlots === 'function') {
+        renderProactiveGovernanceSlots();
+    }
 }
 
 function editProjectMd() {
@@ -8445,6 +8456,8 @@ function renderProjectMemoryTab() {
             </div>
         </div>
 
+        <div id="pwProactiveGovernanceSlot" class="gov-sentinel-slot" data-no-i18n></div>
+
         <div class="pw-card sc-launch-card" style="margin-bottom: 20px;">
             <div class="pw-card-header">
                 <span class="pw-card-title">🧠 Registrar Sessão com IA</span>
@@ -8524,6 +8537,12 @@ function renderProjectMemoryTab() {
             </div>
         </div>
     `;
+    if (typeof renderProactiveGovernanceSlots === 'function') {
+        renderProactiveGovernanceSlots();
+    }
+    if (typeof refreshProactiveGovernanceAlerts === 'function') {
+        refreshProactiveGovernanceAlerts();
+    }
 }
 
 function renderProjectGraphTab() {
@@ -18655,6 +18674,569 @@ window.exportUsageCsvNow = exportUsageCsvNow;
 
 document.addEventListener('DOMContentLoaded', () => {
     setTimeout(refreshUsageMiniWidget, 900);
+    setTimeout(refreshProactiveGovernanceAlerts, 650);
 });
 
 if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', syncHeroPortalLink); } else { syncHeroPortalLink(); }
+
+// ═══════════════════════════════════════════════════════════════════
+// PROACTIVE GOVERNANCE SENTINEL (ADR-G015 · Fase 1 · 0 Tokens)
+// ═══════════════════════════════════════════════════════════════════
+const proactiveGovUiState = {
+    payload: null,
+    quarantine: null,
+    expandedDismissKey: null,
+    editingLessonId: null,
+    editingDrafts: new Map(),
+    registry: new Map(),
+    quarantineRegistry: new Map(),
+    inFlight: false,
+    pendingRerun: false
+};
+
+function captureActiveQuarantineEditDraft() {
+    const activeId = proactiveGovUiState.editingLessonId;
+    if (!activeId) return;
+    for (const [qKey, item] of proactiveGovUiState.quarantineRegistry.entries()) {
+        if (!item || item.id !== activeId) continue;
+        const tEl = document.getElementById(`qEditTitle_${qKey}`);
+        const cEl = document.getElementById(`qEditContext_${qKey}`);
+        const lEl = document.getElementById(`qEditLearning_${qKey}`);
+        const aEl = document.getElementById(`qEditAction_${qKey}`);
+        if (tEl || cEl || lEl || aEl) {
+            proactiveGovUiState.editingDrafts.set(activeId, {
+                title: tEl ? tEl.value : item.title,
+                context: cEl ? cEl.value : (item.context || ''),
+                learning: lEl ? lEl.value : item.learning,
+                action: aEl ? aEl.value : (item.action || '')
+            });
+            break;
+        }
+    }
+}
+
+function escapeGovHtml(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getGovAlertCtaLabel(alert, isEn) {
+    if (alert && alert.ctaAction === 'open_adr') {
+        return isEn ? '⚖️ Review Conflicting ADR' : '⚖️ Revisar ADR em Conflito';
+    }
+    if (alert && alert.ctaAction === 'open_doc') {
+        if (alert.ruleId === 'MEMORY_HYGIENE_AGING') {
+            return isEn ? '🧹 Review LESSONS_LEARNED' : '🧹 Revisar LESSONS_LEARNED';
+        }
+        return isEn ? '📘 View Related Lessons' : '📘 Ver Lições Relacionadas';
+    }
+    return isEn ? '⚡ Sync via Session Capture' : '⚡ Sincronizar via Session Capture';
+}
+
+function getGovDismissPresets(isEn) {
+    return isEn
+        ? [
+            'Minor / WIP commits',
+            'Will update at milestone end',
+            'Threshold too strict here'
+        ]
+        : [
+            'Commits WIP / menores',
+            'Atualizarei ao fechar a entrega',
+            'Limite rígido neste ciclo'
+        ];
+}
+
+async function refreshProactiveGovernanceAlerts() {
+    if (!isLocalEnvironment() || !window.VAULT || window.VAULT.mode !== 'live') {
+        return;
+    }
+    if (proactiveGovUiState.inFlight) {
+        proactiveGovUiState.pendingRerun = true;
+        return;
+    }
+    proactiveGovUiState.inFlight = true;
+    try {
+        const [alertsRes, quarRes] = await Promise.all([
+            fetch('/api/governance/alerts', { cache: 'no-store' }),
+            fetch('/api/governance/quarantine', { cache: 'no-store' })
+        ]);
+        if (alertsRes && alertsRes.ok) {
+            proactiveGovUiState.payload = await alertsRes.json();
+        }
+        if (quarRes && quarRes.ok) {
+            proactiveGovUiState.quarantine = await quarRes.json();
+        }
+        renderProactiveGovernanceSlots();
+    } catch (_) {
+        // Silencioso em modo offline
+    } finally {
+        proactiveGovUiState.inFlight = false;
+        if (proactiveGovUiState.pendingRerun) {
+            proactiveGovUiState.pendingRerun = false;
+            refreshProactiveGovernanceAlerts();
+        }
+    }
+}
+
+function buildProactiveGovernanceHtml(alerts, payload, options = {}) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const langKey = isEn ? 'en' : 'pt';
+    const isProjectScoped = Boolean(options.projectScoped);
+
+    if (!payload) return '';
+
+    // Kill switch pausado pelo usuário: exibe barra discreta de 1 linha para retomar quando quiser
+    if (payload.enabled === false) {
+        return `
+            <div class="gov-sentinel-paused-bar">
+                <span>⏸️ ${isEn
+                    ? 'Proactive Governance Alerts are paused (0 tokens).'
+                    : 'Alertas de Governança Proativa pausados (0 tokens).'}</span>
+                <button type="button" class="gov-sentinel-toggle-btn" onclick="toggleProactiveGovernanceEngine(true)">
+                    ▶️ ${isEn ? 'Resume Engine' : 'Retomar Alertas'}
+                </button>
+            </div>
+        `;
+    }
+
+    if (!Array.isArray(alerts) || alerts.length === 0) {
+        return '';
+    }
+
+    const visibleAlerts = alerts.slice(0, isProjectScoped ? 3 : 4);
+    const hasCritical = visibleAlerts.some(a => a.severity === 'critical');
+    const resolvedCount = (payload.stats && Number(payload.stats.resolvedCount)) || 0;
+    const reasons = getGovDismissPresets(isEn);
+
+    const cardsHtml = visibleAlerts.map((alert, idx) => {
+        const regKey = `${options.slotPrefix || 'dash'}_${idx}`;
+        proactiveGovUiState.registry.set(regKey, alert);
+
+        const isCrit = alert.severity === 'critical';
+        const sevLabel = isCrit
+            ? (isEn ? '🔴 Critical' : '🔴 Importante')
+            : (isEn ? '🟡 Attention' : '🟡 Atenção');
+        const title = (alert.title && (alert.title[langKey] || alert.title.pt)) || alert.ruleId;
+        const summary = (alert.summary && (alert.summary[langKey] || alert.summary.pt)) || '';
+        const showReasons = proactiveGovUiState.expandedDismissKey === regKey;
+
+        const reasonsHtml = showReasons ? `
+            <div class="gov-dismiss-reasons">
+                <span class="gov-dismiss-lbl">${isEn ? 'Reason (audit log):' : 'Motivo (auditoria):'}</span>
+                ${reasons.map((r, rIdx) => `
+                    <button type="button" class="gov-reason-chip" onclick="confirmDismissGovernanceAlert('${regKey}', ${rIdx})">
+                        ${escapeGovHtml(r)}
+                    </button>
+                `).join('')}
+            </div>
+        ` : '';
+
+        return `
+            <div class="gov-alert-card ${isCrit ? 'critical' : 'warning'}">
+                <div class="gov-alert-main">
+                    <div class="gov-alert-body">
+                        <div class="gov-alert-badges">
+                            <span class="gov-alert-sev ${isCrit ? 'critical' : 'warning'}">${sevLabel}</span>
+                            ${!isProjectScoped ? `<span class="gov-alert-proj">📁 ${escapeGovHtml(alert.project)}</span>` : ''}
+                        </div>
+                        <h4 class="gov-alert-headline">${escapeGovHtml(title)}</h4>
+                        <p class="gov-alert-desc">${escapeGovHtml(summary)}</p>
+                    </div>
+                    <div class="gov-alert-actions">
+                        <button type="button" class="gov-alert-cta" onclick="resolveGovernanceAlertNow('${regKey}')">
+                            ${getGovAlertCtaLabel(alert, isEn)}
+                        </button>
+                        <button type="button" class="gov-alert-dismiss-btn" onclick="toggleDismissGovernanceReasons('${regKey}')">
+                            ${showReasons ? (isEn ? 'Cancel' : 'Cancelar') : (isEn ? 'Dismiss' : 'Dispensar')}
+                        </button>
+                    </div>
+                </div>
+                ${reasonsHtml}
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <div class="gov-sentinel-panel ${hasCritical ? 'has-critical' : ''}">
+            <div class="gov-sentinel-header">
+                <div class="gov-sentinel-title-group">
+                    <span class="gov-sentinel-title">🛡️ ${isEn ? 'Proactive Governance' : 'Governança Proativa'}</span>
+                    <span class="gov-sentinel-chip">⚡ ${isEn ? 'Deterministic · 0 tokens' : 'Determinístico · 0 tokens'}</span>
+                    ${resolvedCount > 0 ? `<span class="gov-sentinel-chip utility">✓ ${resolvedCount} ${isEn ? 'resolved' : 'resolvido(s)'}</span>` : ''}
+                </div>
+                <div class="gov-sentinel-header-actions">
+                    <button type="button" class="gov-sentinel-toggle-btn" onclick="toggleProactiveGovernanceEngine(false)"
+                        title="${isEn ? 'Pause proactive alerts (Kill Switch)' : 'Pausar alertas proativos (Kill Switch)'}">
+                        ⏸️ ${isEn ? 'Pause' : 'Pausar'}
+                    </button>
+                </div>
+            </div>
+            <div class="gov-sentinel-list">
+                ${cardsHtml}
+            </div>
+        </div>
+    `;
+}
+
+function buildQuarantineQueueHtml(quarantine, options = {}) {
+    if (!quarantine) return '';
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const isProjectScoped = Boolean(options.projectScoped);
+    const slotPrefix = options.slotPrefix || 'dash';
+
+    const lessons = Array.isArray(quarantine.lessons) ? quarantine.lessons : [];
+    const ideSessions = Array.isArray(quarantine.ideSessions) ? quarantine.ideSessions : [];
+    if (lessons.length === 0 && ideSessions.length === 0) return '';
+
+    const hasSuspicious = lessons.some(l => Array.isArray(l.suspiciousFlags) && l.suspiciousFlags.length > 0);
+
+    const lessonCards = lessons.slice(0, 5).map((item, idx) => {
+        const qKey = `${slotPrefix}_les_${idx}`;
+        proactiveGovUiState.quarantineRegistry.set(qKey, item);
+        const flags = Array.isArray(item.suspiciousFlags) ? item.suspiciousFlags : [];
+        const isSusp = flags.length > 0;
+        const isEditing = proactiveGovUiState.editingLessonId === item.id;
+
+        const flagsBanner = isSusp ? `
+            <div class="gov-suspicious-banner">
+                ⚠️ ${isEn ? 'Anti-Poisoning Warning:' : 'Alerta Anti-Envenenamento:'}
+                ${flags.map(f => escapeGovHtml(isEn ? (f.labelEn || f.id) : (f.labelPt || f.id))).join(' · ')}
+            </div>
+        ` : '';
+
+        const draftVals = isEditing
+            ? (proactiveGovUiState.editingDrafts.get(item.id) || item)
+            : item;
+
+        const bodyHtml = isEditing ? `
+            <div class="gov-quarantine-edit-grid">
+                <input id="qEditTitle_${qKey}" class="gov-quarantine-input" type="text" maxlength="120" value="${escapeGovHtml(draftVals.title)}" placeholder="${isEn ? 'Lesson title' : 'Título da lição'}">
+                <input id="qEditContext_${qKey}" class="gov-quarantine-input" type="text" maxlength="600" value="${escapeGovHtml(draftVals.context || '')}" placeholder="${isEn ? 'Context (optional)' : 'Contexto (opcional)'}">
+                <textarea id="qEditLearning_${qKey}" class="gov-quarantine-textarea" maxlength="900" placeholder="${isEn ? 'Technical rule / lesson learned' : 'Aprendizado / regra técnica'}">${escapeGovHtml(draftVals.learning)}</textarea>
+                <input id="qEditAction_${qKey}" class="gov-quarantine-input" type="text" maxlength="600" value="${escapeGovHtml(draftVals.action || '')}" placeholder="${isEn ? 'Preventive action (optional)' : 'Ação preventiva (opcional)'}">
+            </div>
+        ` : `
+            <h4 class="gov-alert-headline">${escapeGovHtml(item.title)}</h4>
+            <div class="gov-quarantine-fields">
+                ${item.context ? `<div><strong>${isEn ? 'Context:' : 'Contexto:'}</strong> ${escapeGovHtml(item.context)}</div>` : ''}
+                <div><strong>${isEn ? 'Lesson:' : 'Aprendizado:'}</strong> ${escapeGovHtml(item.learning)}</div>
+                ${item.action ? `<div><strong>${isEn ? 'Action:' : 'Ação:'}</strong> ${escapeGovHtml(item.action)}</div>` : ''}
+            </div>
+        `;
+
+        return `
+            <div class="gov-quarantine-card ${isSusp ? 'suspicious' : ''}">
+                ${flagsBanner}
+                <div class="gov-alert-main">
+                    <div class="gov-alert-body">
+                        <div class="gov-quarantine-meta" style="margin-bottom:6px;">
+                            <span class="gov-quarantine-origin">🧪 ${isEn ? 'Lesson Proposal' : 'Lição Proposta'} · ${escapeGovHtml(item.clientName || 'IDE')}</span>
+                            ${!isProjectScoped ? `<span class="gov-alert-proj">📁 ${escapeGovHtml(item.project)}</span>` : ''}
+                        </div>
+                        ${bodyHtml}
+                    </div>
+                    <div class="gov-alert-actions">
+                        <button type="button" class="gov-btn-approve" onclick="approveQuarantinedLessonNow('${qKey}')">
+                            ✓ ${isEn ? 'Approve' : 'Aprovar'}
+                        </button>
+                        <button type="button" class="gov-alert-dismiss-btn" onclick="toggleEditQuarantinedLesson('${escapeGovHtml(item.id)}')">
+                            ✏️ ${isEditing ? (isEn ? 'Close' : 'Fechar') : (isEn ? 'Edit' : 'Editar')}
+                        </button>
+                        <button type="button" class="gov-btn-reject" onclick="rejectQuarantinedLessonNow('${qKey}')">
+                            ✕ ${isEn ? 'Reject' : 'Rejeitar'}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const sessionCards = ideSessions.slice(0, 4).map((sess, idx) => {
+        const sKey = `${slotPrefix}_ses_${idx}`;
+        proactiveGovUiState.quarantineRegistry.set(sKey, sess);
+        return `
+            <div class="gov-quarantine-card">
+                <div class="gov-alert-main">
+                    <div class="gov-alert-body">
+                        <div class="gov-quarantine-meta" style="margin-bottom:6px;">
+                            <span class="gov-quarantine-origin">📝 ${isEn ? 'Unreviewed IDE Session' : 'Sessão da IDE Não Revisada'}</span>
+                            ${!isProjectScoped ? `<span class="gov-alert-proj">📁 ${escapeGovHtml(sess.project)}</span>` : ''}
+                        </div>
+                        <h4 class="gov-alert-headline">${escapeGovHtml(sess.heading)}</h4>
+                        <p class="gov-alert-desc">${escapeGovHtml(sess.excerpt)}</p>
+                    </div>
+                    <div class="gov-alert-actions">
+                        <button type="button" class="gov-btn-approve" onclick="reviewIdeSessionNow('${sKey}', 'approve')">
+                            ✓ ${isEn ? 'Mark Reviewed' : 'Marcar Revisada'}
+                        </button>
+                        <button type="button" class="gov-btn-reject" onclick="reviewIdeSessionNow('${sKey}', 'reject')">
+                            ✕ ${isEn ? 'Discard' : 'Descartar'}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const totalCount = lessons.length + ideSessions.length;
+    return `
+        <div class="gov-quarantine-panel ${hasSuspicious ? 'has-suspicious' : ''}">
+            <div class="gov-sentinel-header">
+                <div class="gov-sentinel-title-group">
+                    <span class="gov-sentinel-title">🔒 ${isEn ? 'Memory Quarantine · Human Approval Required' : 'Quarentena de Memória · Aprovação Humana Obrigatória'}</span>
+                    <span class="gov-sentinel-chip">${totalCount} ${isEn ? 'pending' : 'pendente(s)'}</span>
+                </div>
+            </div>
+            <div class="gov-sentinel-list">
+                ${lessonCards}
+                ${sessionCards}
+            </div>
+        </div>
+    `;
+}
+
+function renderProactiveGovernanceSlots() {
+    captureActiveQuarantineEditDraft();
+    proactiveGovUiState.registry.clear();
+    proactiveGovUiState.quarantineRegistry.clear();
+    const payload = proactiveGovUiState.payload;
+    const allAlerts = (payload && Array.isArray(payload.alerts)) ? payload.alerts : [];
+    const quar = proactiveGovUiState.quarantine || { lessons: [], ideSessions: [] };
+
+    const dashSlot = document.getElementById('proactiveGovernanceBannerSlot');
+    if (dashSlot) {
+        const qHtml = buildQuarantineQueueHtml(quar, { projectScoped: false, slotPrefix: 'dash' });
+        const aHtml = buildProactiveGovernanceHtml(allAlerts, payload, { projectScoped: false, slotPrefix: 'dash' });
+        dashSlot.innerHTML = qHtml + aHtml;
+    }
+
+    const activeProj = (typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name)
+        ? currentProjectData.name
+        : currentProject;
+    const projAlerts = activeProj ? allAlerts.filter(a => a.project === activeProj) : [];
+    const projQuar = {
+        lessons: activeProj ? (quar.lessons || []).filter(l => l.project === activeProj) : [],
+        ideSessions: activeProj ? (quar.ideSessions || []).filter(s => s.project === activeProj) : []
+    };
+
+    const pwOverviewSlot = document.getElementById('pwProactiveGovernanceSlotOverview');
+    if (pwOverviewSlot) {
+        const qHtml = buildQuarantineQueueHtml(projQuar, { projectScoped: true, slotPrefix: 'pwov' });
+        const aHtml = buildProactiveGovernanceHtml(projAlerts, payload, { projectScoped: true, slotPrefix: 'pwov' });
+        pwOverviewSlot.innerHTML = qHtml + aHtml;
+    }
+
+    const pwSlot = document.getElementById('pwProactiveGovernanceSlot');
+    if (pwSlot) {
+        const qHtml = buildQuarantineQueueHtml(projQuar, { projectScoped: true, slotPrefix: 'pw' });
+        const aHtml = buildProactiveGovernanceHtml(projAlerts, payload, { projectScoped: true, slotPrefix: 'pw' });
+        pwSlot.innerHTML = qHtml + aHtml;
+    }
+}
+
+function toggleEditQuarantinedLesson(lessonId) {
+    captureActiveQuarantineEditDraft();
+    if (proactiveGovUiState.editingLessonId === lessonId) {
+        proactiveGovUiState.editingLessonId = null;
+        proactiveGovUiState.editingDrafts.delete(lessonId);
+    } else {
+        proactiveGovUiState.editingLessonId = lessonId;
+    }
+    renderProactiveGovernanceSlots();
+}
+
+async function approveQuarantinedLessonNow(qKey) {
+    const item = proactiveGovUiState.quarantineRegistry.get(qKey);
+    if (!item) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+
+    const body = { id: item.id };
+    if (proactiveGovUiState.editingLessonId === item.id) {
+        const tEl = document.getElementById(`qEditTitle_${qKey}`);
+        const cEl = document.getElementById(`qEditContext_${qKey}`);
+        const lEl = document.getElementById(`qEditLearning_${qKey}`);
+        const aEl = document.getElementById(`qEditAction_${qKey}`);
+        if (tEl) body.title = tEl.value;
+        if (cEl) body.context = cEl.value;
+        if (lEl) body.learning = lEl.value;
+        if (aEl) body.action = aEl.value;
+    }
+
+    try {
+        const res = await fetch('/api/governance/quarantine/lessons/approve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to approve lesson');
+        proactiveGovUiState.editingDrafts.delete(item.id);
+        proactiveGovUiState.editingLessonId = null;
+        showToast(
+            isEn
+                ? `✅ Lesson approved and committed to ${item.project}/LESSONS_LEARNED.md!`
+                : `✅ Lição aprovada e gravada em ${item.project}/LESSONS_LEARNED.md!`,
+            'success',
+            3500
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+async function rejectQuarantinedLessonNow(qKey) {
+    const item = proactiveGovUiState.quarantineRegistry.get(qKey);
+    if (!item) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    try {
+        const res = await fetch('/api/governance/quarantine/lessons/reject', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.id })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to reject lesson');
+        if (proactiveGovUiState.editingLessonId === item.id) proactiveGovUiState.editingLessonId = null;
+        showToast(
+            isEn ? '🗑️ Quarantined lesson rejected and logged to audit trail.' : '🗑️ Proposta rejeitada e registrada na auditoria.',
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+async function reviewIdeSessionNow(sKey, decision) {
+    const sess = proactiveGovUiState.quarantineRegistry.get(sKey);
+    if (!sess) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    try {
+        const res = await fetch('/api/governance/quarantine/sessions/review', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: sess.project,
+                sessionKey: sess.sessionKey,
+                decision
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to review session');
+        showToast(
+            decision === 'approve'
+                ? (isEn ? '✓ IDE session marked as reviewed.' : '✓ Sessão da IDE marcada como revisada.')
+                : (isEn ? '🗑️ Unreviewed IDE session discarded.' : '🗑️ Sessão não revisada descartada.'),
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+async function resolveGovernanceAlertNow(regKey) {
+    const alert = proactiveGovUiState.registry.get(regKey);
+    if (!alert || !alert.project) return;
+
+    if ((alert.ctaAction === 'open_adr' || alert.ctaAction === 'open_doc') && alert.targetPath) {
+        if (typeof navigateTo === 'function') {
+            navigateTo(alert.targetPath);
+            return;
+        }
+    }
+
+    if (currentView !== 'project-workspace' || currentProject !== alert.project) {
+        await openProjectWorkspace(alert.project, 'overview');
+    }
+    openSessionCaptureModal();
+}
+
+function toggleDismissGovernanceReasons(regKey) {
+    proactiveGovUiState.expandedDismissKey = proactiveGovUiState.expandedDismissKey === regKey ? null : regKey;
+    renderProactiveGovernanceSlots();
+}
+
+async function confirmDismissGovernanceAlert(regKey, reasonIdx) {
+    const alert = proactiveGovUiState.registry.get(regKey);
+    if (!alert) return;
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    const reasons = getGovDismissPresets(isEn);
+    const reason = reasons[reasonIdx] || reasons[0];
+
+    try {
+        const res = await fetch('/api/governance/alerts/dismiss', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                alertId: alert.alertId,
+                project: alert.project,
+                ruleId: alert.ruleId,
+                reason
+            })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Failed to dismiss alert');
+        }
+        proactiveGovUiState.expandedDismissKey = null;
+        showToast(
+            isEn ? '✓ Alert dismissed and logged to local audit trail.' : '✓ Alerta dispensado e registrado na auditoria local.',
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+async function toggleProactiveGovernanceEngine(enabled) {
+    const isEn = typeof getActiveCockpitLang === 'function' && getActiveCockpitLang() === 'en';
+    try {
+        const res = await fetch('/api/governance/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: Boolean(enabled) })
+        });
+        if (!res.ok) throw new Error(isEn ? 'Failed to update setting.' : 'Falha ao atualizar configuração.');
+        proactiveGovUiState.expandedDismissKey = null;
+        showToast(
+            enabled
+                ? (isEn ? '🛡️ Proactive Governance resumed.' : '🛡️ Governança Proativa retomada.')
+                : (isEn ? '⏸️ Proactive Governance paused.' : '⏸️ Governança Proativa pausada.'),
+            'info',
+            3000
+        );
+        await refreshProactiveGovernanceAlerts();
+    } catch (err) {
+        showToast(err.message, 'error', 4000);
+    }
+}
+
+function handleGovernanceUpdated() {
+    refreshProactiveGovernanceAlerts();
+}
+
+window.refreshProactiveGovernanceAlerts = refreshProactiveGovernanceAlerts;
+window.resolveGovernanceAlertNow = resolveGovernanceAlertNow;
+window.toggleDismissGovernanceReasons = toggleDismissGovernanceReasons;
+window.confirmDismissGovernanceAlert = confirmDismissGovernanceAlert;
+window.toggleProactiveGovernanceEngine = toggleProactiveGovernanceEngine;
+window.handleGovernanceUpdated = handleGovernanceUpdated;
+window.toggleEditQuarantinedLesson = toggleEditQuarantinedLesson;
+window.approveQuarantinedLessonNow = approveQuarantinedLessonNow;
+window.rejectQuarantinedLessonNow = rejectQuarantinedLessonNow;
+window.reviewIdeSessionNow = reviewIdeSessionNow;
+
+window.addEventListener('cockpit:langchange', () => {
+    renderProactiveGovernanceSlots();
+});

@@ -62,9 +62,9 @@ function runStdioHandshake() {
                 assert.strictEqual(responses.length, 3, 'Expected 3 JSON-RPC responses (initialize, ping, tools/list)');
                 assert.strictEqual(responses[0].result.serverInfo.name, 'ai-second-brain');
                 assert.deepStrictEqual(responses[1].result, {});
-                assert.strictEqual(responses[2].result.tools.length, 5);
+                assert.strictEqual(responses[2].result.tools.length, 6);
                 const toolNames = responses[2].result.tools.map(t => t.name);
-                for (const expected of ['get_project_context', 'search_brain', 'get_research_summary', 'check_decision_gate', 'log_dev_session']) {
+                for (const expected of ['get_project_context', 'search_brain', 'get_research_summary', 'check_decision_gate', 'log_dev_session', 'propose_lesson']) {
                     assert(toolNames.includes(expected), `Missing MCP tool: ${expected}`);
                 }
                 resolve();
