@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.4] — 2026-12-22
+
+### 🛡️ Local Zero-Trust Hardening & Anti-Poisoning Memory Quarantine (ADR-G015 · Phases 0 & 2)
+- **Local Zero-Trust Surface (`server.js`, `docs/brain-ui/vault.js`, `scripts/secret-sanitizer.js`)**: dual-stack loopback-only binding (`127.0.0.1` + `::1`, preserving TeamViewer and `start-brain.bat` port reuse via `/api/health`), `Host` (anti-DNS Rebinding) and `Origin`/`Sec-Fetch-Site` validation, ephemeral `X-Brain-Token` with transparent Cockpit auto-refresh, static dotfile leak guard (`/.env`), strict `open-file`/`open-folder`/`open-ide` containment via shell-free `execFile`, and credential redaction without Git SHA false positives.
+- **Memory Quarantine & `propose_lesson` MCP Tool (`scripts/memory-quarantine.js`, `scripts/audit-log.js`, `scripts/brain-mcp.js`)**: correction-driven lesson proposals staged strictly in `.brain-telemetry/quarantine/`, prompt-injection & Unicode tag smuggling detection, 1-click human approval queue in the Cockpit (lessons + `[status: unreviewed]` IDE sessions), `[REFERENCE DATA ONLY]` MCP framing (6 active tools), and an append-only `.brain-telemetry/audit.jsonl` trail.
+
+### ✨ 0-Token Deterministic Proactive Governance & Bilingual Okapi BM25 Search (ADR-G015 · Phases 1, 3 & 4)
+- **Proactive Governance Sentinel (`scripts/governance-alerts.js`, `scripts/governance-advanced.js`, `scripts/quickstart-grill.js`)**: 5 deterministic 0-token detectors delivered in the Cockpit (1-click action, audited dismissal reasons, and pause/resume kill switch) and inside MCP `get_project_context` (Top 3 structured metrics, zero raw commit messages, and 100% read-only `PROJECT.md`): `STALE_CURRENT_STATE`, `UNLOGGED_ACTIVE_DAYS`, `ADR_STACK_DRIFT` (optional `stack_allow`/`stack_forbid` auto-filled by Grill Studio without fabrication across `package.json`, `requirements.txt`, `pyproject.toml`, `*.csproj`, `go.mod`), `CROSS_PROJECT_LESSON`, and `MEMORY_HYGIENE_AGING`.
+- **Bilingual Okapi BM25 + Glossary Search (`scripts/bm25-bilingual.js`, `scripts/brain-search.js`)**: field-boosted BM25 + 24 PT ⇄ EN technical clusters + dynamic `GLOSSARY.md` harvesting in ~4–7 ms (Top-1 accuracy jumped from 48% to 92% and Top-2 to 100% across 25 bilingual benchmark queries, 0 dependencies, 100% Groq-compatible).
+- **Performance & Automated Verification**: direct `.git/HEAD` filesystem cache (~95% latency drop from ~1,383 ms to ~67 ms warm), mixed-clause ADR disambiguation, `pendingRerun` UI queue, collision-free atomic temp writes, and 5 new automated test suites (**13/13 checks passing** in `npm test`, **56 JS scripts** verified by `npm run doctor`).
+
+---
+
 ## [1.7.3] — 2026-12-19
 
 ### 🧭 Smart Collapsible Topbar Breadcrumbs (`•••`) & Contextual Folder Explorer

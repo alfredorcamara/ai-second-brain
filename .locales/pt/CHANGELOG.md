@@ -7,28 +7,74 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.4] — 2026-12-22
+
+### 🛡️ Blindagem Local Zero-Trust & Quarentena Anti-Envenenamento (ADR-G015 · Fases 0 e 2)
+
+- **Superfície Local Zero-Trust (`server.js`, `docs/brain-ui/vault.js`, `scripts/secret-sanitizer.js`)**: escuta dual-stack restrita a loopback (`127.0.0.1` + `::1`, preservando TeamViewer e reuso de porta do `start-brain.bat` via `/api/health`), validação de `Host` (anti-DNS Rebinding) e `Origin`/`Sec-Fetch-Site`, token efêmero `X-Brain-Token` com auto-renovação transparente no Cockpit, bloqueio de dotfiles estáticos (`/.env`), contenção de `open-file`/`open-folder`/`open-ide` usando `execFile` sem shell e higienização de credenciais sem falsos positivos em hashes Git.
+- **Quarentena de Memória & Tool MCP `propose_lesson` (`scripts/memory-quarantine.js`, `scripts/audit-log.js`, `scripts/brain-mcp.js`)**: canal estruturado para aprendizado a partir de correções do desenvolvedor operando em quarentena (`.brain-telemetry/quarantine/`), detector contra *prompt injection* e *Unicode tag smuggling*, fila de aprovação humana em 1 clique no Cockpit (lições e sessões `[status: unreviewed]`), demarcação `[REFERENCE DATA ONLY]` no MCP (6 tools ativas) e trilha *append-only* em `.brain-telemetry/audit.jsonl`.
+
+### ✨ Governança Proativa Determinística a 0 Tokens & Busca BM25 Bilíngue (ADR-G015 · Fases 1, 3 e 4)
+
+- **STALE_CURRENT_STATE & UNLOGGED_ACTIVE_DAYS (`scripts/governance-alerts.js`)**: alertas determinísticos a 0 tokens entregues no Cockpit (com ação em 1 clique para o Session Capture, dispensa com motivo e botão *kill switch*) e dentro de `get_project_context` na IDE (Top 3 estruturados, zero mensagens brutas de commit e `PROJECT.md` 100% somente leitura).
+- **ADR_STACK_DRIFT (`scripts/governance-advanced.js`, `scripts/quickstart-grill.js`)**: detecção de pacotes proibidos em `package.json` / `requirements.txt` / `pyproject.toml` / `*.csproj` / `go.mod` comparando com `stack_forbid` das ADRs ativas (preenchidos automaticamente pelo Grill Studio sem fabricação). Alertas críticos no Cockpit com botão `⚖️ Revisar ADR em Conflito` e injeção no `get_project_context` da IDE.
+- **CROSS_PROJECT_LESSON**: cruzamento de lições aprovadas de projetos irmãos que compartilham a mesma dependência real (ex.: `redis`, `fastify`, `prisma`).
+- **MEMORY_HYGIENE_AGING**: detecção de lições duplicadas (Jaccard ≥0.72) ou acúmulo >180 dias, sugerindo consolidação manual (nunca exclusão automática).
+- **Busca determinística Okapi BM25 + Glossário Bilíngue PT ⇄ EN**: motor `bm25-bilingual.js` com ranqueamento por campo, 24 clusters técnicos + colheita dinâmica de `GLOSSARY.md`, cache de tokenização em memória, latência ~4–7 ms, zero dependências npm e 100% compatível com Groq Cloud (acerto Top-1 de 48% para 92% e Top-2 100% no benchmark de 25 consultas).
+
+### 🛠️ Melhorias de auditoria e robustez
+
+- Eliminação de spawns desnecessários de `git.exe` via leitura direta de `.git/HEAD` (latência de ~1.383 ms para ~298 ms frio / ~67 ms quente).
+- Frases mistas sem falso bloqueio (ex.: "Escolhemos PostgreSQL e descartamos MySQL" separa corretamente `stack_allow` e `stack_forbid`).
+- Verbos em prosa inglesa (`react to errors`, `express rules`) não disparam falsos positivos.
+- Concorrência de UI sem card defasado: fila `pendingRerun` para ações rápidas de Aprovar / Rejeitar / Dispensar.
+- Escritas atômicas livres de colisão em arquivos `.tmp` (contador monotônico + `pid` + `timestamp`).
+
+### 🧪 Testes e suítes
+
+- Nova suíte `scripts/test-phase4-advanced-governance.js` cobrindo Grill Studio, ADR_STACK_DRIFT, CROSS_PROJECT_LESSON e MEMORY_HYGIENE_AGING.
+- Novas suítes `scripts/test-governance-alerts.js`, `scripts/test-memory-quarantine.js`, `scripts/test-security.js`.
+- Todas as 13 suítes aprovadas no `npm test`; 56 scripts JS íntegros no `npm run doctor`.
+
+---
+
 ## [1.7.3] — 2026-12-19
 
 ### 🧭 Topbar Breadcrumbs Inteligentes (`•••`) & Explorador Contextual de Pastas
-- **Breadcrumbs em Linha Única (`docs/brain-ui/app.js`, `style.css`)**: fim da quebra em 2 linhas e blindagem total dos botões da direita (`flex-shrink: 0`), raiz compacta **`🧠`**, âncora no nome do projeto, menu flutuante **`•••`** com indentação hierárquica e selo de destino (`Painel`, `Projeto`, `Research Lab`, `Pasta`) e botão **`📋`** de copiar caminho.
-- **Roteamento de Pastas & Explorador Contextual (`navigateTo`, `showGenericPage`)**: corrigido bug em que clicar em pastas abria o 1º `.md` via `_fuzzyFindFile()`; pastas estruturais abrem suas telas nativas no Cockpit e subpastas abrem o novo **Explorador de Pasta** com separação de subpastas/arquivos, botão **`← Voltar`** e destaque **`👁️ Lido agora`**.
+- **Breadcrumbs em Linha Única Absoluta (Padrão Notion / Linear / GitHub — `docs/brain-ui/app.js`, `style.css`)**:
+  - Eliminada a quebra vertical em 2 linhas e blindados os botões de ação da direita (`flex-shrink: 0` + `.breadcrumbs { min-width: 0 }`).
+  - Raiz compacta **`🧠`** ao navegar em subpáginas, destaque do **nome do projeto** como âncora principal, prioridade de largura para o documento ativo (`clamp(160px, 28vw, 440px)`), botão discreto **`📋`** para copiar o caminho relativo e colapso responsivo ao vivo (`resize` + `cockpit:langchange`).
+  - Menu flutuante **`•••`** com indentação hierárquica em árvore e selo de destino (`Painel`, `Projeto`, `Research Lab`, `Memória`, `Pasta`).
+- **Correção de Fuzzy-Match em Pastas & Novo Explorador de Pasta (`navigateTo`, `showGenericPage`)**:
+  - Corrigido bug em que clicar em uma pasta no breadcrumb caía em `_fuzzyFindFile()` e abria aleatoriamente o 1º arquivo `.md` da pasta.
+  - Roteamento nativo inteligente: `projects` → *Visão Geral*, `projects/<nome>` → *Workspace do Projeto*, `projects/<nome>/RESEARCH` → aba *🔬 Research Lab* e `projects/<nome>/MEMORY` → aba *💾 Memória & Saúde*.
+  - Novo **Explorador Contextual de Pasta** separando **Subpastas** de **Arquivos diretos**, com botão **`← Voltar para <último arquivo lido>`** e destaque roxo **`👁️ Lido agora`** / **`👁️ Contém arquivo atual`** para zero perda de contexto.
 
 ### 🧠 Modal "Pergunte ao Cérebro" Amplo, Proporcional & Grid 2 Colunas
-- Proporção unificada `min(1280px, 90vw)` × `min(86dvh, 900px)` desde a abertura (com adaptação automática para notebooks `1366×768` / escala 125%), estado vazio centralizado verticalmente, fontes citadas em **grid de 2 colunas** (`> 1080px`) e reset automático de rolagem a cada nova pergunta.
+- **Dimensionamento Único Amplo e Alto por Viewport (`docs/brain-ui/style.css`, `index.html`, `app.js`)**:
+  - Proporção harmônica unificada `min(1280px, 90vw)` × `min(86dvh, 900px)` já na abertura (sem achatamento e sem salto de layout quando a resposta chega), adaptando-se automaticamente para notebooks `1366×768` / escala 125% (`min(1180px, 94vw) × 90dvh`) e telas estreitas (`96vw × 92dvh`).
+  - Resposta sintetizada em largura total (ideal para tabelas e código) + cards de *Fontes Citadas* em **grid simétrico de 2 colunas** (6 cards iniciais, colapsando para 1 coluna em telas `≤ 1080px` ou resultado único) e reset automático de rolagem a cada nova consulta.
 
 ---
 
 ## [1.7.2] — 2026-12-18
 
 ### 🧠 Pergunte ao Cérebro — Diagnóstico JEV, Relógio Orbital SVG & Retomada da Etapa 2 (ADR-G014)
-- **Preservação da Etapa 1 & Retomada Direta na Etapa 2 (`scripts/brain-search.js`, `server.js`, `docs/brain-ui/app.js`)**:
-  - Falhas de IA em `POST /api/brain/ask` agora passam pelo Motor JEV (`formatAiErrorResponse`), preservam 100% das fontes já encontradas no cofre (`partialSources`) e exibem o **Relógio Orbital SVG (`AiAutoRetryManager`)** com contagem regressiva, **`🔄 Tentar Agora`**, **`⏸ Pausar / ▶ Retomar`** e retomada direta da Etapa 2 sem refazer a busca.
-  - Erros de ação humana (sem créditos `402`, chave inválida `401`) exibem causa clara e botão para trocar modelo/provedor sem entrar em loop.
-  - Nova suíte automatizada `scripts/test-ask-brain-resilience.js`.
+- **Preservação de Progresso na Etapa 1 (`scripts/brain-search.js`, `server.js`)**:
+  - Se a IA falhar na **Etapa 2 (Síntese)**, o endpoint `POST /api/brain/ask` passa o erro pelo Motor JEV (`formatAiErrorResponse`) e preserva 100% das `partialSources` recuperadas na **Etapa 1** (busca determinística no cofre).
+  - Na retomada automática ou manual (`preRetrievedSources`), o motor **pula a Etapa 1** e retoma direto da síntese com IA (`resumedFromStage1: true`).
+- **Transparência & Auto-Retomada na UI (`docs/brain-ui/app.js`)**:
+  - Exibe imediatamente as fontes preservadas da Etapa 1 com banner `✅ Etapa 1 preservada` + diagnóstico amigável JEV em PT/EN (sem créditos `402`, TPM/OTPM `429`, chave inválida `401`, instabilidade `5xx`, timeout) e **Relógio Orbital SVG (`AiAutoRetryManager`)** com **`🔄 Tentar Agora (Xs)`**, **`⏸ Pausar / ▶ Retomar`**, pausa ao abrir Configurações de IA, cancelamento limpo ao fechar o modal e limpeza automática do alerta do topo ao recuperar.
+- **Testes (`scripts/test-ask-brain-resilience.js`)**:
+  - Nova suíte automatizada validando preservação de `partialSources`, `autoRetry` JEV em `429`, bloqueio de loop em `402` sem créditos e retomada da Etapa 2.
 
-### 🛡️ Auto-Cura da Seção `## Links & Governança` & Blindagem do Quickstart
-- **`scripts/project-healer.js`**: remove automaticamente placeholders e links inventados dentro de `## Links de Governança` (`/docs/api-spec`, `/projects/...`, `[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`), preserva URLs reais e garante automaticamente os links oficiais existentes no disco (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`).
-- **`scripts/quickstart-grill.js` & Regras**: prompts blindados para gerar apenas links reais + `healProject()` no commit de novos projetos + seção `## Links & Governança` marcada como protegida nas regras universais.
+### 🛡️ Auto-Cura Completa da Seção `## Links & Governança` & Blindagem do Quickstart
+- **Limpeza Automática de Links Fictícios e Padronização (`scripts/project-healer.js`)**:
+  - Remove automaticamente links quebrados e placeholders inventados por IA dentro de `## Links de Governança` / `## Links & Governança` do `PROJECT.md` (ex.: `/docs/api-spec`, `/projects/solaris4`, `[URL_DO_REPO]`, `[Link Interno]`, `https://github.com/org/...`), preservando URLs reais do projeto.
+  - Injeta automaticamente os links oficiais dos contratos existentes no disco (`CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`, `DECISIONS/`, `MEMORY/sessions/`) sem duplicação.
+- **Causa Raiz Corrigida no Quickstart Guiado (`scripts/quickstart-grill.js`) & Regras de IA**:
+  - Prompts de síntese do Quickstart instruídos a gerar apenas links reais em `## Links & Governança` + execução automática de `healProject()` ao gravar novos projetos.
+  - Seção `## Links & Governança` explicitamente marcada como protegida em `.agents/rules/04-documentation.md`, `AGENTS.md` e `GEMINI.md` + cobertura ampliada em `scripts/test-project-healer.js` (8 cenários).
 
 ---
 
@@ -36,14 +82,66 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ### 🛡️ Auto-Cura de Contratos de Projetos & Resiliência do Doctor (`scripts/project-healer.js`)
 - **Project Contract Self-Healer (`scripts/project-healer.js`)**:
-  - Normaliza automaticamente nomes de arquivos contratuais criados/renomeados erroneamente por agentes de IA em `projects/<nome>/` (ex.: `currentState.md` → `CURRENT_STATE.md`, `architecture.md` → `ARCHITECTURE.md`) via rename seguro em 2 passos (compatível com NTFS/macOS case-insensitive) e com guarda contra sobrescrita em caso de conflito.
+  - Normaliza automaticamente nomes de arquivos contratuais criados/renomeados erroneamente por agentes de IA em `projects/<nome>/` (ex.: `currentState.md` → `CURRENT_STATE.md`, `architecture.md` → `ARCHITECTURE.md`) via rename seguro em 2 passos (compatível com NTFS/macOS case-insensitive) e com guarda contra sobrescrita quando há conflito.
   - Corrige automaticamente links quebrados ou com capitalização/barra divergente (`./currentState.md`, `./architecture.md#sec`, `.\lessonsLearned.md` → `./CURRENT_STATE.md`, `./ARCHITECTURE.md#sec`, `./LESSONS_LEARNED.md`), verificando capitalização exata no disco (`existsWithExactCase`) e preservando blocos fenced (```` ``` ````) e código inline (`` `...` ``).
-  - Nunca apaga nem sobrescreve links para caminhos inexistentes — exibe sugestões parciais seguras e o bloco estruturado **`🤖 INSTRUÇÃO PARA AGENTES DE IA`** no output do `doctor`.
+  - Nunca apaga nem sobrescreve links para caminhos inexistentes — exibe sugestões parciais seguras (ex.: `/projects/solaris4` → `/projects/IntegracaoSolaris4`) e um bloco estruturado **`🤖 INSTRUÇÃO PARA AGENTES DE IA`** no output do `doctor`.
 - **Execução Automática no Uso Diário (`server.js`, `scripts/doctor.js`, `package.json`)**:
-  - Roda automaticamente no boot do Cockpit (`npm start`), em tempo real no File Watcher (`healProjectFileEvent`, O(1) com trava anti-loop) e por padrão no `npm run doctor` (com `npm run doctor:fix` e modos `--check-only` / `--no-fix`).
-  - Removido falso positivo de `topVersionTag` em `scripts/doctor.js` e `scripts/sync-version.js` e adicionada `target/` em `ignoredFolders`.
-- **Prevenção Universal & Testes**:
-  - Regra de integridade de links e nomenclatura exata em `SCREAMING_SNAKE_CASE` propagada para `.agents/rules/04-documentation.md` e todas as regras de IDEs (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules`) + nova suíte automatizada `scripts/test-project-healer.js` (7 cenários).
+  - Roda automaticamente no boot do Cockpit (`npm start`), em tempo real no File Watcher (`healProjectFileEvent`, O(1) com trava anti-loop `isHealingWatcher`) e por padrão no `npm run doctor` (com `npm run doctor:fix` e modos somente-leitura `--check-only` / `--no-fix`).
+  - Removido falso positivo de `topVersionTag` em `scripts/doctor.js` e `scripts/sync-version.js` (após refactor da topbar compacta) e adicionada a pasta `target/` em `ignoredFolders` (projetos Java/Maven/MuleSoft).
+- **Prevenção Universal & Testes (`scripts/test-project-healer.js`, `.agents/rules/04-documentation.md`, regras de IDEs)**:
+  - Regra explícita de integridade de links e nomenclatura exata em `SCREAMING_SNAKE_CASE` propagada para `.agents/rules/04-documentation.md`, `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.windsurfrules` e `.clinerules`.
+  - Nova suíte automatizada `scripts/test-project-healer.js` (7 cenários de resiliência) integrada ao `npm test`.
+
+---
+
+## [1.7.0] — 2026-12-18
+
+### 🔌 Integração Universal de IDEs via MCP Local & Modal "Conectar sua IDE"
+- **Servidor MCP Local Zero-Dependência (`scripts/brain-mcp.js`)**:
+  - Protocolo JSON-RPC 2.0 sobre `stdio` (funciona mesmo com o Cockpit fechado) com 5 ferramentas: `get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate` e `log_dev_session`.
+  - Grava telemetria numérica de contexto cirúrgico e economia diretamente em `.brain-telemetry/usage-AAAA-MM.jsonl` (zero prompts ou código-fonte).
+- **Telemetria MCP & Atualização ao Vivo (`scripts/usage-ledger.js`, `server.js`)**:
+  - Nova função `recordIdeMcpEvent()`, estratégia `ide-mcp` e agregação `summary.ideMcp` (IDEs conectadas, consultas, tokens entregues e economizados) + exportação CSV.
+  - Monitoramento em tempo real de `.brain-telemetry/*.jsonl` via SSE no `server.js`, além das rotas `GET /api/ide/mcp/status`, `POST /api/ide/mcp/configure` e `POST /api/ide/mcp/remove`.
+- **Pontes & Presets Alinhados (`scripts/bridge-templates.js`)**:
+  - Seção 5 adicionada às pontes com gatilho automático MCP (PT/EN) e 8 presets individuais alinhados a *Pontes de IA para IDEs* (`GitHub Copilot (VS Code)`, `GitHub Copilot (Visual Studio Pro)`, `Claude Code`, `Antigravity`, `Cursor AI`, `Windsurf`, `Cline / Roo` e `Padrão Universal`).
+  - Mesclagem segura (`writeIdeMcpConfig`) e remoção cirúrgica (`removeIdeMcpConfig`) preservando outros servidores MCP existentes.
+- **UX/UI no Painel de Economia & Modal "Conectar sua IDE" (`docs/brain-ui/app.js`, `style.css`)**:
+  - Banner de status da IDE com ícone SVG vetorial e CTA índigo oficial do Cockpit + modal responsivo com seletores visuais simétricos, 3 abas (*Passo a passo*, *Arquivo JSON* e *O que é contabilizado?*), nota de transparência sobre Copilot/Cursor e confirmação nativa (`showBrainConfirm`) para remoção segura.
+- **Qualidade & Diagnóstico (`scripts/test-brain-mcp.js`, `scripts/doctor.js`)**:
+  - Nova suíte automatizada `scripts/test-brain-mcp.js` (handshake `stdio`, presets, mesclagem/remoção segura e telemetria) e verificação de integridade MCP integrada ao `scripts/doctor.js`.
+
+### ⚡ Proxy ACP Transparente — Consumo Real de Tokens & Custo na IDE (`scripts/brain-acp-proxy.js`)
+- **Agent Client Protocol (`scripts/brain-acp-proxy.js`)**:
+  - Wrapper local zero-dependência sobre `stdio` que repassa 100% do tráfego JSON-RPC entre IDE e agente sem interferência e escuta passivamente notificações oficiais `session/update` (`usage_update`), calculando deltas incrementais por sessão (com suporte a patch semantics e compactação de contexto) e gravando **zero prompts ou código-fonte**.
+- **Telemetria ACP & Presets (`scripts/usage-ledger.js`, `scripts/bridge-templates.js`, `server.js`)**:
+  - Nova função `recordIdeAcpUsage()` integrada aos KPIs de consumo medido, gráfico diário, CSV e resumo dedicado `summary.ideAcp`.
+  - 5 presets prontos (`Claude Code (ACP)`, `Gemini CLI (ACP)`, `Codex CLI (ACP)`, `Zed Editor`, `JetBrains IDEs`) servidos em `GET /api/ide/acp/status?project=...`.
+- **UI & Testes (`docs/brain-ui/app.js`, `style.css`, `scripts/test-brain-acp.js`)**:
+  - Alternador **`MCP · Contexto & Economia` | `ACP · Consumo Real de Código`** no modal *Conectar sua IDE*, chips de agentes ACP no painel de Economia e suíte automatizada `scripts/test-brain-acp.js` validando passthrough, deltas, compactação, privacidade e exportação CSV.
+
+---
+
+## [1.6.2] — 2026-12-16
+
+### 🔬 Autonomous Research Lab — Explorer `⊞ Cards ⇄ ☰ Lista` & Prompt Vivo com Revisão IA
+- **Explorer de Pesquisas (`docs/brain-ui/app.js` e `style.css`)**:
+  - Nova barra de busca (`/` para focar), filtros por status/camada, ordenação dinâmica, contador ao vivo e alternância **`⊞ Cards ⇄ ☰ Lista`** persistida em `localStorage` (`asb_research_view_mode`).
+  - **Cards Clean v3**: título em largura total no topo, descrição limpa sem artefatos Markdown (até 3 linhas), linha de telemetria com pill semântico (`● Parcial` âmbar / `● Concluído` verde), tag `Prompt vX`, barra de progresso fina e rodapé unificado em linha única (`✏️`, `🧩`, `📄`, `🔮`, `📂`, `|`, `🗑️` + CTA `▶ Retomar` / `↻ Atualizar`).
+  - **Lista Compacta alinhada em 5 colunas**: clique direto no título para abrir o Overview, coluna discreta de versão (`v1`..`vN`), cores semânticas consistentes para progresso parcial e CTA unificado ao estilo do card.
+- **Prompt Vivo · Versionamento (`docs/brain-ui/index.html`, `app.js`, `style.css`, `scripts/ai-gateway.js`)**:
+  - Botão **`⛶ Expandir` / `🗗 Reduzir`** (`94vw × 91vh`), editor amplo com contador de palavras/caracteres e histórico minimalista em linha única de chips clicáveis com prévia e restauração real (`item.text || item.definition`).
+  - **Refinamento não-destrutivo com IA (`✨ Refinar com IA`)**: abre direto na aba **`✨ Sugestão da IA`** com alternância em 1 clique para **`📄 Texto Atual`** ou **`◫ Comparar Lado a Lado`**, destaque visual de diferenças palavra-a-palavra em 0ms (amarelo para adições/alterações e rosa tachado para remoções), alternância `✏️ Editar ⇄ ✨ Ver Destaques`, saída padronizada em texto limpo sem Markdown (`normalizePlainPromptText` / `formatPlainPromptText`) e aprovação explícita **`✓ Aprovar e Usar`** / **`✕ Descartar`**.
+
+### 💚 Economia & Consumo de IA — Cota ao Vivo, Modais Premium & Cotação USD → BRL Blindada
+- **Saúde da Cota ao Vivo (`docs/brain-ui/app.js` e `style.css`)**:
+  - Substituída a linha técnica `TPM/RPM` por **2 medidores independentes e legíveis** (*Tokens disponíveis / min* e *Requisições disponíveis / min* com `X livres de Y`), badge semântico (`● Folga saudável`, `● Atenção`, `● Perto do limite`, `● Cota renovada (100%)`) e **contagem regressiva automática no cliente (0 tokens gastos)** que retorna as barras suavemente para **100%** ao fim da janela de 1 minuto.
+- **Modais Educativos `?`, `ⓘ Como calculamos` e `⚙️ Preços, Orçamento & Cache`**:
+  - Novo layout em mini-cards estruturados (`760px`–`780px`, responsivo `min(..., calc(100vw - 32px))`, fechamento por `Esc` e backdrop), legenda visual de cores da cota, prévia ao vivo do orçamento em `R$`, links clicáveis que abrem **`📂 .brain-telemetry/cache/ ↗`** e **`📄 config/ai-pricing.json ↗`** direto no Explorador de Arquivos (`/api/system/open-folder`), inputs numéricos com `color-scheme: dark;` e modais de confirmação estilizados para **`🧹 Limpar Histórico`** e **`🗑️ Limpar Cache`** (substituindo `window.confirm`).
+- **Feed `🕑 Atividade recente` & Filtros Inteligentes**:
+  - Pills de filtro instantâneo (`Todos`, `🔥 Consumo`, `💚 Economia`, `⚠️ Alertas`) com contadores, botão **`↓ Mostrar mais`**, botão **`✕ Limpar filtros`** quando algum filtro global estiver ativo, empty-state contextual e badge legível **`🟢 Medido + 🟡 Est.`** no card `💚 Economizado`.
+- **Cotação Atual USD → BRL com Rigor Antihacker (`GET /api/usage/fx-rate` em `server.js`)**:
+  - Botão **`🔄 Cotação atual`** (0 tokens de IA, sem chave de API) com cadeia de fallback em allowlist imutável HTTPS (`economia.awesomeapi.com.br` → `api.frankfurter.dev` → `open.er-api.com`), bloqueio total de redirects (zero SSRF), TLS estrito (`rejectUnauthorized: true`), timeout de `4,5s`, teto de `16 KB` por resposta, validação de `Content-Type: application/json`, faixa sanitária `1.00–30.00` e cache em memória de 5 minutos.
 
 ---
 
@@ -58,8 +156,15 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
   - **Budget de retentativas baseado em progresso real (`recordProgress`)**: teto anti-loop de 3 falhas consecutivas **sem avanço** — qualquer novo arquivo efetivamente gravado (`!info.reused`) ou etapa concluída zera o contador para `0/3`, permitindo que pesquisas longas em planos gratuitos concluam de ponta a ponta.
   - **Controle total e blindagem de ciclo de vida**: `Pausar/Retomar`, registro interno de ações (`registeredActions`, imune a aspas nos tópicos), pausa automática ao abrir Configurações de IA ou `#aiErrorModal`, tolerância de montagem assíncrona (`400ms`), autolimpeza ao fechar modais e **limpeza automática do alerta vermelho do topo (`clearAiInferenceError()`)** após recuperação bem-sucedida.
 - **Documentação, Memória & Testes**:
-  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
+  - Registrada **ADR-G014** em `decisions/GLOBAL_DECISIONS.md` e novas lições em `memory/lessons-learned.md` (incluindo proteção contra truncamento >500 KB em diffs e agrupamento por fuso horário IANA), com paridade bilíngue em `.locales/pt/`, `.locales/en/` e `vault-locales.js`.
   - Suíte unitária `scripts/test-ai-error-jev.js` expandida cobrindo todas as regras de `autoRetry` (15/15 aprovados).
+- **Fuso Horário IANA Automático no FinOps & Datas Locais (`scripts/usage-ledger.js`, `server.js`, `docs/brain-ui/app.js` e scripts CLI)**:
+  - Corrigido o agrupamento diário (`byDay`), filtro `period=today`, cálculo mensal e exportação CSV (`local_date` e `timezone`) para respeitar o fuso horário IANA real do navegador (`?tz=...`, com fallback seguro para o SO) mantendo os registros `.jsonl` em UTC — eliminando a virada prematura de dia às 21h no Brasil (`UTC-3`), sem GPS, sem GeoIP e 100% offline.
+  - Adicionado selo discreto **`🕒 Horário local (UTC-X)`** no gráfico FinOps (com o identificador IANA completo no tooltip) e corrigido `toISOString().split('T')[0]` em `server.js`, `ai-pricing.js`, `create-project.js`, `link-project.js` e `quickstart-grill.js`.
+  - Novos testes unitários de fuso horário (`America/Sao_Paulo`, `America/Rio_Branco`, `UTC`, `Asia/Tokyo`, fallback de fuso inválido e CSV) adicionados em `scripts/test-usage-ledger.js`.
+- **Integração Bilíngue com o Portal Oficial & Blog (`docs/brain-ui/index.html`, `style.css`, `app.js`)**:
+  - Título **`AI Second Brain ↗`** no Dashboard e na Documentação da Solução convertido em link sutil para o portal oficial (`https://alfredorcamara.github.io/ai-second-brain-site/`), acompanhando automaticamente o idioma do Cockpit (`PT` / `?lang=en`).
+  - Adicionada barra **📖 Aprofunde no Blog** nos 7 capítulos da Documentação da Solução conectando contextualmente todos os 16 artigos bilíngues (`blog/pt/` ⇄ `blog/en/`).
 
 ---
 

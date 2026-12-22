@@ -9,12 +9,18 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ## [1.7.4] — 2026-12-22
 
-### ✨ Novos recursos (Fase 4 — Governança Avançada)
+### 🛡️ Blindagem Local Zero-Trust & Quarentena Anti-Envenenamento (ADR-G015 · Fases 0 e 2)
 
-- **ADR_STACK_DRIFT**: detecção de pacotes proibidos em `package.json` / `requirements.txt` / `.csproj` comparando com `stack_forbid` das ADRs ativas. Alertas críticos no Cockpit com botão ⚖️ Revisar ADR em Conflito e injeção no `get_project_context` da IDE.
+- **Superfície Local Zero-Trust (`server.js`, `docs/brain-ui/vault.js`, `scripts/secret-sanitizer.js`)**: escuta dual-stack restrita a loopback (`127.0.0.1` + `::1`, preservando TeamViewer e reuso de porta do `start-brain.bat` via `/api/health`), validação de `Host` (anti-DNS Rebinding) e `Origin`/`Sec-Fetch-Site`, token efêmero `X-Brain-Token` com auto-renovação transparente no Cockpit, bloqueio de dotfiles estáticos (`/.env`), contenção de `open-file`/`open-folder`/`open-ide` usando `execFile` sem shell e higienização de credenciais sem falsos positivos em hashes Git.
+- **Quarentena de Memória & Tool MCP `propose_lesson` (`scripts/memory-quarantine.js`, `scripts/audit-log.js`, `scripts/brain-mcp.js`)**: canal estruturado para aprendizado a partir de correções do desenvolvedor operando em quarentena (`.brain-telemetry/quarantine/`), detector contra *prompt injection* e *Unicode tag smuggling*, fila de aprovação humana em 1 clique no Cockpit (lições e sessões `[status: unreviewed]`), demarcação `[REFERENCE DATA ONLY]` no MCP (6 tools ativas) e trilha *append-only* em `.brain-telemetry/audit.jsonl`.
+
+### ✨ Governança Proativa Determinística a 0 Tokens & Busca BM25 Bilíngue (ADR-G015 · Fases 1, 3 e 4)
+
+- **STALE_CURRENT_STATE & UNLOGGED_ACTIVE_DAYS (`scripts/governance-alerts.js`)**: alertas determinísticos a 0 tokens entregues no Cockpit (com ação em 1 clique para o Session Capture, dispensa com motivo e botão *kill switch*) e dentro de `get_project_context` na IDE (Top 3 estruturados, zero mensagens brutas de commit e `PROJECT.md` 100% somente leitura).
+- **ADR_STACK_DRIFT (`scripts/governance-advanced.js`, `scripts/quickstart-grill.js`)**: detecção de pacotes proibidos em `package.json` / `requirements.txt` / `pyproject.toml` / `*.csproj` / `go.mod` comparando com `stack_forbid` das ADRs ativas (preenchidos automaticamente pelo Grill Studio sem fabricação). Alertas críticos no Cockpit com botão `⚖️ Revisar ADR em Conflito` e injeção no `get_project_context` da IDE.
 - **CROSS_PROJECT_LESSON**: cruzamento de lições aprovadas de projetos irmãos que compartilham a mesma dependência real (ex.: `redis`, `fastify`, `prisma`).
 - **MEMORY_HYGIENE_AGING**: detecção de lições duplicadas (Jaccard ≥0.72) ou acúmulo >180 dias, sugerindo consolidação manual (nunca exclusão automática).
-- **Busca determinística Okapi BM25 + Glossário Bilíngue PT ⇄ EN**: motor `bm25-bilingual.js` com ranqueamento por campo, 24 clusters técnicos, cache de tokenização em memória, latência ~4–7 ms, zero dependências npm, compatível com Groq Cloud.
+- **Busca determinística Okapi BM25 + Glossário Bilíngue PT ⇄ EN**: motor `bm25-bilingual.js` com ranqueamento por campo, 24 clusters técnicos + colheita dinâmica de `GLOSSARY.md`, cache de tokenização em memória, latência ~4–7 ms, zero dependências npm e 100% compatível com Groq Cloud (acerto Top-1 de 48% para 92% e Top-2 100% no benchmark de 25 consultas).
 
 ### 🛠️ Melhorias de auditoria e robustez
 

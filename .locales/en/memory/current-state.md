@@ -2,7 +2,7 @@
 
 > Last updated: 2026-12-20
 
-## Framework Status: 🟢 Operational (v1.7.3 · ADR-G015)
+## Framework Status: 🟢 Operational (v1.7.4 · ADR-G015)
 - **Local Zero-Trust Hardening, Deterministic Proactive Governance & Anti-Poisoning Memory Quarantine (ADR-G015)**:
   - **Local Zero-Trust Surface (`server.js`, `docs/brain-ui/vault.js` & `scripts/secret-sanitizer.js`)**: dual-stack loopback-only binding (`127.0.0.1` / `::1`, preserving TeamViewer and `start-brain.bat` port reuse via `/api/health`), `Host` (anti-DNS Rebinding) and `Origin`/`Sec-Fetch-Site` validation, ephemeral `X-Brain-Token` with transparent Cockpit auto-refresh, static dotfile leak guard (`/.env`), strict `open-file`/`open-folder`/`open-ide` containment using shell-free `execFile`, and universal credential sanitization without Git SHA false positives.
   - **0-Token Proactive Governance Sentinel (`scripts/governance-alerts.js` & `scripts/governance-advanced.js`)**: 5 deterministic detectors delivered both in the Cockpit (1-click resolution, audited dismissal reasons, and pause/resume kill switch) and inside MCP `get_project_context` (Top 3 structured metrics, zero raw external commit messages, and 100% read-only `PROJECT.md`): `STALE_CURRENT_STATE`, `UNLOGGED_ACTIVE_DAYS`, `ADR_STACK_DRIFT` (optional `stack_allow`/`stack_forbid` metadata auto-filled by Grill Studio with zero fabrication), `CROSS_PROJECT_LESSON`, and `MEMORY_HYGIENE_AGING`.
