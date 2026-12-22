@@ -7,6 +7,31 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.4] — 2026-12-22
+
+### ✨ Novos recursos (Fase 4 — Governança Avançada)
+
+- **ADR_STACK_DRIFT**: detecção de pacotes proibidos em `package.json` / `requirements.txt` / `.csproj` comparando com `stack_forbid` das ADRs ativas. Alertas críticos no Cockpit com botão ⚖️ Revisar ADR em Conflito e injeção no `get_project_context` da IDE.
+- **CROSS_PROJECT_LESSON**: cruzamento de lições aprovadas de projetos irmãos que compartilham a mesma dependência real (ex.: `redis`, `fastify`, `prisma`).
+- **MEMORY_HYGIENE_AGING**: detecção de lições duplicadas (Jaccard ≥0.72) ou acúmulo >180 dias, sugerindo consolidação manual (nunca exclusão automática).
+- **Busca determinística Okapi BM25 + Glossário Bilíngue PT ⇄ EN**: motor `bm25-bilingual.js` com ranqueamento por campo, 24 clusters técnicos, cache de tokenização em memória, latência ~4–7 ms, zero dependências npm, compatível com Groq Cloud.
+
+### 🛠️ Melhorias de auditoria e robustez
+
+- Eliminação de spawns desnecessários de `git.exe` via leitura direta de `.git/HEAD` (latência de ~1.383 ms para ~298 ms frio / ~67 ms quente).
+- Frases mistas sem falso bloqueio (ex.: "Escolhemos PostgreSQL e descartamos MySQL" separa corretamente `stack_allow` e `stack_forbid`).
+- Verbos em prosa inglesa (`react to errors`, `express rules`) não disparam falsos positivos.
+- Concorrência de UI sem card defasado: fila `pendingRerun` para ações rápidas de Aprovar / Rejeitar / Dispensar.
+- Escritas atômicas livres de colisão em arquivos `.tmp` (contador monotônico + `pid` + `timestamp`).
+
+### 🧪 Testes e suítes
+
+- Nova suíte `scripts/test-phase4-advanced-governance.js` cobrindo Grill Studio, ADR_STACK_DRIFT, CROSS_PROJECT_LESSON e MEMORY_HYGIENE_AGING.
+- Novas suítes `scripts/test-governance-alerts.js`, `scripts/test-memory-quarantine.js`, `scripts/test-security.js`.
+- Todas as 13 suítes aprovadas no `npm test`; 56 scripts JS íntegros no `npm run doctor`.
+
+---
+
 ## [1.7.3] — 2026-12-19
 
 ### 🧭 Topbar Breadcrumbs Inteligentes (`•••`) & Explorador Contextual de Pastas
