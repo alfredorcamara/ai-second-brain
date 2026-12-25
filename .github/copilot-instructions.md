@@ -26,3 +26,4 @@
 2. Se houve decisão técnica ou escolha de biblioteca/padrão, proponha um novo ADR em `projects/<nome>/DECISIONS/`.
 3. Se foi corrigido um bug ou incidente relevante, proponha o registro em `projects/<nome>/LESSONS_LEARNED.md`.
 4. **Humano no controle:** Nunca grave alterações nos contratos sem a confirmação do desenvolvedor.
+5. **Release do Framework (Somente Mantenedor):** Exclusivamente ao fazer merge na `main`, bump de versão (`vX.Y.Z`), tag ou publicação de release do próprio **AI Second Brain**, leia e siga `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` antes de agir.

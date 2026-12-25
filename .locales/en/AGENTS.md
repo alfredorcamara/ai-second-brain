@@ -36,6 +36,8 @@ You operate inside the **AI Second Brain**, a structured AI-assisted development
    - `docs/internals/`: Internal tool construction documents, usability reports (Dev Journey), sprint plans, and internal engineering debates (ignored by `scan-vault.js` and `doctor.js`).
    - `decisions/GLOBAL_DECISIONS.md`: Consolidated official registry of global architectural decisions (ADRs).
    - `projects/<name>/`: Isolated documentation for developer projects.
+9. **Link & Naming Integrity**: In `projects/<name>/`, always use exact `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — never `currentState.md`). **NEVER** alter or remove the official links under `## Links & Governança` in `PROJECT.md`, nor invent links to non-existent paths or placeholders. Validate `.md` edits with `npm run doctor`.
+10. **Framework Release & Versioning (Maintainer Only)**: Exclusively when merging into `main`, bumping framework version (`vX.Y.Z`), tagging, or publishing a release of **AI Second Brain** itself, read and strictly follow `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` before acting.
 
 ---
 

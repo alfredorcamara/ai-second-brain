@@ -95,6 +95,7 @@ NEW TASK
     - `docs/internals/`: Construction documents, usability reports (Dev Journey), sprint plans, drafts, and engineering debates between Alfredo and AI (ignored by `scan-vault.js` and `doctor.js`).
     - `decisions/GLOBAL_DECISIONS.md`: Consolidated official registry of global architectural decisions (ADRs).
     - `projects/<name>/`: Isolated documentation for developer projects.
+12. **Framework Release & Versioning (Maintainer Only)**: Exclusively when merging into `main`, bumping framework version (`vX.Y.Z`), tagging, or publishing a release of **AI Second Brain** itself, read and strictly follow `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` before running Git commands.
 
 ---
 

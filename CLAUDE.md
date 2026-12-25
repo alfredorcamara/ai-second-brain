@@ -39,6 +39,7 @@ Você opera dentro do **AI Second Brain**, um sistema estruturado que organiza c
    - `decisions/GLOBAL_DECISIONS.md`: Registro oficial consolidado das decisões arquiteturais globais (ADRs).
    - `projects/<nome>/`: Documentação estritamente isolada de cada projeto do desenvolvedor.
 7. **Integridade de Links e Nomenclatura**: Em `projects/<nome>/`, use sempre `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). NUNCA crie links Markdown `[texto](caminho)` para caminhos que não existem no disco (use crase `` `caminho` `` para exemplos) e valide alterações em `.md` com `npm run doctor` (ou `npm run doctor:fix`).
+8. **Release & Versionamento do Framework (Somente Mantenedor)**: Exclusivamente ao fazer merge na `main`, bump de versão (`vX.Y.Z`), tag ou publicação de release do próprio **AI Second Brain**, leia e siga `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` antes de executar comandos Git.
 
 ---
 

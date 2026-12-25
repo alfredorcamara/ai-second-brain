@@ -98,6 +98,7 @@ NOVA TAREFA
     - `decisions/GLOBAL_DECISIONS.md`: Registro oficial consolidado das decisões arquiteturais globais (ADRs).
     - `projects/<nome>/`: Documentação estritamente isolada de cada projeto do desenvolvedor.
 12. **SEMPRE preserve a integridade de links e nomenclatura exata**: Em `projects/<nome>/`, use sempre `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`). **NUNCA** altere ou remova os links oficiais de `## Links & Governança` do `PROJECT.md`, nem invente links para caminhos inexistentes ou placeholders (`[URL_DO_REPO]`, `/docs/api-spec`, `https://github.com/org/...`). Ao criar ou editar `.md`, valide com `npm run doctor`.
+13. **Release & Versionamento do Framework (Somente Mantenedor)**: Exclusivamente ao executar merge na `main`, bump de versão (`vX.Y.Z`), tag ou publicação de release do próprio **AI Second Brain**, leia e siga obrigatoriamente `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` antes de qualquer comando Git.
 
 ---
 

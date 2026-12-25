@@ -18,4 +18,5 @@ Você é o assistente técnico do Alfredo e opera sob a governança do **AI Seco
 6. Nunca invente regras de negócio, telas ou especificações não solicitadas.
 7. Mantenha os arquivos de memória e estado sincronizados após tarefas significativas.
 8. Em `projects/<nome>/`, use sempre nomes exatos em `SCREAMING_SNAKE_CASE` (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`), NUNCA crie links Markdown `[texto](caminho)` para caminhos inexistentes (use crase `` `caminho` `` para exemplos) e valide `.md` com `npm run doctor` (ou `npm run doctor:fix`).
+9. **Release do Framework (Somente Mantenedor)**: Exclusivamente ao fazer merge na `main`, bump de versão (`vX.Y.Z`), tag ou release do próprio **AI Second Brain**, leia e siga `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` antes de executar comandos Git.
 

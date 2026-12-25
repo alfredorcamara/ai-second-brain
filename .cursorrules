@@ -33,4 +33,5 @@ O objetivo deste ecossistema é garantir persistência de memória, governança 
 6. **SEMPRE** mantenha o arquivo `CURRENT_STATE.md` e a memória do projeto atualizados ao concluir tarefas.
 7. **SEMPRE** valide o resultado de qualquer operação de IA.
 8. **SEMPRE** use nomes exatos em `SCREAMING_SNAKE_CASE` nos arquivos de projeto (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md` — nunca `currentState.md`), **NUNCA** crie links Markdown `[texto](caminho)` para arquivos/pastas inexistentes (use crase `` `caminho` `` para exemplos) e valide edições de `.md` com `npm run doctor` (ou `npm run doctor:fix`).
+9. **Release do Framework (Somente Mantenedor)**: Exclusivamente ao fazer merge na `main`, bump de versão (`vX.Y.Z`), tag ou release do próprio **AI Second Brain**, leia e siga `docs/internals/GUIA_RELEASE_E_PUBLICACAO.md` antes de executar comandos Git.
 
