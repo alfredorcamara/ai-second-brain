@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.6] — 2026-12-26
+
+### 🔮 3D Neural Graph — Click Spotlight, Hierarchical Label LOD & Clean Architectural Mode
+- **Click Spotlight Mode with Clickable Mini-Breadcrumb (`docs/brain-ui/neuron-graph.js`, `style.css`)**:
+  - Clicking any primary node (project, folder, or document) isolates the node, its dendrites, its direct file tips, and its neural spine up to the root, dimming ~88% of the background, pausing auto-orbit for comfortable reading, and routing synaptic pulses exclusively through the focused circuit.
+  - New **floating Spotlight bar** with **`↑` (Step up / `Backspace`)**, **clickable ancestor chips** to climb the neural tree without losing focus, contextual **`🔍 Zoom in`** / **`📄 Open`** action, and clean exit via **`Esc`**, clicking empty space, or clicking the same node again.
+  - **Gentle hover preview** (flicker-free) highlighting the neuron under the cursor and its tips.
+- **Hierarchical Label LOD + 2D Screen-Space Anti-Collision & Additive Glow Calibration**:
+  - Deterministic 4-tier hierarchy (`Tier 0`–`Tier 3`): at panoramic `100%` zoom, only primary anchors (Core Nucleus, Projects, and 1st-level hubs) display labels, hiding deep/repetitive subfolders (`knowledge/`, `actionable/`, `BACKUPS/`, `sessions/`, etc.) until zooming in, hovering nearby (proximity lens), or activating Spotlight.
+  - **2D screen-space label de-cluttering** (`_projectLabelBox` / `_overlapsBox`) and **tier-calibrated additive halos**, eliminating central white blowout while preserving 100% of the unified organic interconnected brain aesthetic.
+- **Contextual `🔮 ← Back to Graph` Button in the Document Reader**:
+  - Opening any `.md` from either the Global Graph or a Project's dedicated Graph (via double-click or the Spotlight `📄 Open` button) displays **`🔮 ← Back to Graph`** in `#docView`, restoring the exact 3D camera angle, zoom level, and active Spotlight upon return.
+- **Clean Architectural `🪐 Spheres` Mode (Key `N`) & Collapsible Shortcuts Card (`?`)**:
+  - `🧠 Neurons` remains the default living organic brain; `🪐 Spheres` now renders crisp Fresnel-lit 3D spheres using 100% pure *Layers* palette colors and calm, wobble-free geometry.
+  - Updated bilingual (PT ⇄ EN) `.graph-hud-hints` card collapsible into a compact **`? Shortcuts`** pill (`?` key, persisted in `localStorage`).
+
+---
+
 ## [1.7.5] — 2026-12-26
 
 ### 🔌 Deterministic AI Bridge Health, 1-Click Safe Upgrade & Custom Rule Preservation

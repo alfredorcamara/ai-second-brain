@@ -7,6 +7,24 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.6] — 2026-12-26
+
+### 🔮 Grafo Neural 3D — Modo Spotlight, LOD Hierárquico de Rótulos & Modo Arquitetural Nítido
+- **Modo Spotlight no Clique com Mini-Breadcrumb Clicável (`docs/brain-ui/neuron-graph.js`, `style.css`)**:
+  - Clicar em qualquer nó principal (projeto, pasta ou documento) isola o nó, seus dendritos, seus arquivos diretos (pontas) e sua trilha neural até a raiz, atenuando ~88% do restante do grafo, pausando a auto-órbita para leitura e direcionando os pulsos elétricos exclusivamente pelo circuito em foco.
+  - Nova **barra flutuante de foco** com botão **`↑` (Subir nível / `Backspace`)**, **chips ancestrais clicáveis** para navegar para cima na árvore neural sem perder o foco, botão contextual **`🔍 Aproximar`** / **`📄 Abrir`** e saída limpa via **`Esc`**, clique no fundo ou segundo clique no nó.
+  - **Preview suave no hover** (sem piscar a tela) para destacar rapidamente o neurônio sob o cursor e suas pontas.
+- **LOD Hierárquico de Rótulos + Anti-Colisão 2D & Calibração de Brilho Aditivo**:
+  - Classificação determinística em 4 níveis (`Tier 0` a `Tier 3`): na visão panorâmica (`100%`), apenas os polos principais (Sol Central, Projetos e hubs de 1º nível) exibem rótulos, ocultando subpastas profundas/repetidas (`knowledge/`, `actionable/`, `BACKUPS/`, `sessions/`, etc.) até que o usuário aproxime o zoom, passe o mouse perto (lente de proximidade) ou ative o Spotlight.
+  - **Supressão determinística de sobreposição 2D em espaço de tela** (`_projectLabelBox` / `_overlapsBox`) e **calibração dos halos aditivos por nível hierárquico**, eliminando o estouro branco central enquanto preserva 100% a estética de um único cérebro orgânico interconectado.
+- **Botão Contextual `🔮 ← Voltar ao Grafo` no Leitor de Documentos**:
+  - Ao abrir qualquer `.md` a partir do Grafo Global ou do Grafo Interno de um Projeto (por duplo-clique ou pelo botão `📄 Abrir` do Spotlight), o leitor `#docView` exibe **`🔮 ← Voltar ao Grafo`** preservando o ângulo da câmera 3D, o nível de zoom e o nó em Spotlight ao retornar.
+- **Modo `🪐 Esferas` (Tecla `N`) como Mapa Arquitetural Limpo & Card de Atalhos Retrátil (`?`)**:
+  - `🧠 Neurônios` permanece como o cérebro vivo orgânico padrão; `🪐 Esferas` agora renderiza esferas 3D com iluminação Fresnel nítida, cores 100% puras da paleta de *Camadas* e geometria estável sem oscilação contínua.
+  - Card `.graph-hud-hints` atualizado (PT ⇄ EN) e recolhível no botão **`? Atalhos`** (atalho `?`, estado persistido no `localStorage`).
+
+---
+
 ## [1.7.5] — 2026-12-26
 
 ### 🔌 Saúde Determinística de Pontes de IA, Atualização em 1 Clique & Preservação de Regras Próprias
