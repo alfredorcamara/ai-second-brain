@@ -398,6 +398,44 @@ function isPathWithinAllowedRoots(realTargetPath, rootDir = ROOT_DIR) {
     return false;
 }
 
+function isAllowedVaultFileApiTarget(safePath, rootDir = ROOT_DIR) {
+    const normRoot = normalizeComparablePath(rootDir);
+    const normTarget = normalizeComparablePath(safePath);
+    if (normTarget === normRoot || !normTarget.startsWith(normRoot + path.sep)) {
+        return false;
+    }
+    const rel = path.relative(rootDir, safePath).replace(/\\/g, '/');
+    if (!rel || rel.startsWith('..') || /(?:^|\/)\.(?:git|brain-telemetry)(?:\/|$)/i.test(rel)) {
+        return false;
+    }
+    if (secretSanitizer.isSensitiveFilePath(safePath) || secretSanitizer.isSensitiveFilePath(rel)) {
+        return false;
+    }
+    if (fs.existsSync(safePath)) {
+        try {
+            const realTarget = fs.realpathSync(safePath);
+            if (!isPathWithinAllowedRoots(realTarget, rootDir) || secretSanitizer.isSensitiveFilePath(realTarget)) {
+                return false;
+            }
+        } catch (_) {
+            return false;
+        }
+    } else {
+        const parentDir = path.dirname(safePath);
+        if (fs.existsSync(parentDir)) {
+            try {
+                const realParent = fs.realpathSync(parentDir);
+                if (!isPathWithinAllowedRoots(realParent, rootDir)) {
+                    return false;
+                }
+            } catch (_) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 function resolveContainedSystemTarget(rawInputPath, rootDir = ROOT_DIR) {
     const trimmed = String(rawInputPath || '').replace(/\0/g, '').trim();
     if (!trimmed) {
@@ -1184,6 +1222,18 @@ External repository linked to AI Second Brain.
                 fs.writeFileSync(currentStateMdPath, starterCurrentStateMd, 'utf-8');
             }
 
+            // Cria a ponte da IDE ativa com prefixo './' caso ainda não exista (nunca sobrescreve existente)
+            try {
+                const { writeBridges: writeLinkedBridges } = require('./scripts/bridge-templates');
+                writeLinkedBridges({
+                    projectDir: destLinkPath,
+                    projectName: safeName,
+                    rootDir: ROOT_DIR,
+                    pathPrefix: './',
+                    overwrite: false
+                });
+            } catch (_) { }
+
             // Atualiza snapshot do Vault
             delete require.cache[require.resolve('./scripts/scan-vault')];
             const { scanVault } = require('./scripts/scan-vault');
@@ -1503,6 +1553,23 @@ External repository linked to AI Second Brain.
             const extractedOverview = (ohMatch ? extractFirstPara(projectMd.slice(ohMatch.index + ohMatch[0].length)) : '') || extractFirstPara(projectMd);
             if (extractedOverview) description = extractedOverview;
 
+            const customBridgePrefix = (parsedUrl.searchParams.get('bridgePrefix') || '').trim();
+            const btForDetails = require('./scripts/bridge-templates');
+            const bridgeHealth = btForDetails.inspectProjectBridges({
+                projectDir,
+                projectName,
+                rootDir: ROOT_DIR,
+                pathPrefix: customBridgePrefix || undefined
+            });
+            for (const gf of governanceFiles) {
+                if (gf.isBridge && gf.bridgeKey && bridgeHealth.bridges[gf.bridgeKey]) {
+                    const bh = bridgeHealth.bridges[gf.bridgeKey];
+                    gf.bridgeStatus = bh.status;
+                    gf.hasCustomTail = Boolean(bh.hasCustomTail);
+                    gf.hasManualEdits = Boolean(bh.hasManualEdits);
+                }
+            }
+
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({
                 name: projectName,
@@ -1520,6 +1587,7 @@ External repository linked to AI Second Brain.
                 hasCurrentState,
                 hasArchitecture,
                 governanceFiles,
+                bridgeHealth,
                 missingContracts,
                 decisions,
                 sessions,
@@ -1835,8 +1903,8 @@ External repository linked to AI Second Brain.
         }
 
         const safePath = path.resolve(ROOT_DIR, filePathParam);
-        if (!safePath.startsWith(ROOT_DIR)) {
-            res.writeHead(403, { 'Content-Type': 'application/json' });
+        if (!isAllowedVaultFileApiTarget(safePath, ROOT_DIR)) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ error: 'Access denied' }));
             return;
         }
@@ -1871,30 +1939,53 @@ External repository linked to AI Second Brain.
             }
             const body = await readJsonBody(req);
             const bt = require('./scripts/bridge-templates');
-            const engine = (body.engine || 'universal').toString();
-            const tools = engine === 'universal' ? bt.ALL_KEYS : [engine];
-            if (!tools.every(k => bt.BRIDGES[k])) {
-                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Ferramenta de IA desconhecida.' }));
-                return;
-            }
             const isDelete = req.method === 'DELETE' || body.action === 'delete';
-            const result = isDelete
-                ? bt.deleteBridges({ projectDir, tools })
-                : bt.writeBridges({
+            const isUpdateActive = !isDelete && body.action === 'update-active';
+
+            let result;
+            if (isUpdateActive) {
+                result = bt.updateActiveBridges({
                     projectDir,
                     projectName,
                     rootDir: ROOT_DIR,
-                    tools,
                     pathPrefix: body.pathPrefix,
-                    overwrite: body.overwrite !== false
+                    preserveCustomTail: body.preserveCustomTail !== false,
+                    onlyOutdatedOrBroken: body.onlyOutdatedOrBroken !== false
                 });
+            } else {
+                const engine = (body.engine || 'universal').toString();
+                const tools = engine === 'universal' ? bt.ALL_KEYS : [engine];
+                if (!tools.every(k => bt.BRIDGES[k])) {
+                    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ error: 'Ferramenta de IA desconhecida.' }));
+                    return;
+                }
+                result = isDelete
+                    ? bt.deleteBridges({ projectDir, tools })
+                    : bt.writeBridges({
+                        projectDir,
+                        projectName,
+                        rootDir: ROOT_DIR,
+                        tools,
+                        pathPrefix: body.pathPrefix,
+                        overwrite: body.overwrite !== false,
+                        preserveCustomTail: body.preserveCustomTail !== false
+                    });
+            }
+
+            const bridgeHealth = bt.inspectProjectBridges({
+                projectDir,
+                projectName,
+                rootDir: ROOT_DIR,
+                pathPrefix: body.pathPrefix
+            });
+
             delete require.cache[require.resolve('./scripts/scan-vault')];
             const { scanVault } = require('./scripts/scan-vault');
             updateSnapshotIfConfigured(scanVault(ROOT_DIR));
             broadcastEvent('vault-updated', { project: projectName, type: isDelete ? 'bridges-deleted' : 'bridges-generated', time: Date.now() });
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ success: true, ...result }));
+            res.end(JSON.stringify({ success: true, ...result, bridgeHealth }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ error: err.message }));
@@ -1915,9 +2006,9 @@ External repository linked to AI Second Brain.
             }
 
             const safePath = path.resolve(ROOT_DIR, relPath);
-            if (!safePath.startsWith(ROOT_DIR)) {
+            if (!isAllowedVaultFileApiTarget(safePath, ROOT_DIR)) {
                 res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Acesso negado: fora do diretório do Segundo Cérebro.' }));
+                res.end(JSON.stringify({ error: 'Acesso negado: caminho protegido ou fora do Segundo Cérebro.' }));
                 return;
             }
 

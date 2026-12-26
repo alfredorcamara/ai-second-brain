@@ -8790,6 +8790,36 @@ body {
     color: #ffffff;
 }
 
+.pw-bridge-sync {
+    margin-left: 2px;
+    padding: 0 6px;
+    border-radius: 4px;
+    color: #fbbf24;
+    font-weight: 700;
+    cursor: pointer;
+    background: rgba(251, 191, 36, 0.16);
+    border: 1px solid rgba(251, 191, 36, 0.34);
+    line-height: 1.35;
+    flex-shrink: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pw-bridge-sync:hover {
+    background: rgba(251, 191, 36, 0.36);
+    color: #ffffff;
+}
+
+.pw-bridge-sync.broken {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.2);
+    border-color: rgba(239, 68, 68, 0.4);
+}
+
+.pw-bridge-sync.broken:hover {
+    background: rgba(239, 68, 68, 0.42);
+    color: #ffffff;
+}
+
 .pw-bridge-chip.active {
     background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.06));
     border: 1px solid rgba(16, 185, 129, 0.42);
@@ -8804,6 +8834,38 @@ body {
     color: #6ee7b7;
     border-color: rgba(16, 185, 129, 0.28);
     background: rgba(6, 78, 59, 0.45);
+}
+
+.pw-bridge-chip.outdated {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(245, 158, 11, 0.05));
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    color: #fbbf24;
+}
+
+.pw-bridge-chip.outdated .pw-bridge-ide {
+    color: #fef3c7;
+}
+
+.pw-bridge-chip.outdated .pw-bridge-file {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.3);
+    background: rgba(120, 53, 15, 0.42);
+}
+
+.pw-bridge-chip.broken {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(239, 68, 68, 0.06));
+    border: 1px solid rgba(248, 113, 113, 0.48);
+    color: #f87171;
+}
+
+.pw-bridge-chip.broken .pw-bridge-ide {
+    color: #fee2e2;
+}
+
+.pw-bridge-chip.broken .pw-bridge-file {
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.34);
+    background: rgba(127, 29, 29, 0.45);
 }
 
 .pw-bridge-chip.pending {

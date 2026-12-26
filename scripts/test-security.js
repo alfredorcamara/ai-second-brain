@@ -341,11 +341,25 @@ async function testHttpZeroTrustSurface() {
         });
         assert.strictEqual(retriedPost.status, 200, 'Retried POST after token refresh must succeed');
 
-        // 6. Proteção de arquivos ocultos no servidor estático (/.env, /.git, /.brain-telemetry)
+        // 6. Proteção de arquivos ocultos no servidor estático E na rota /api/file (/.env, /.git, /.brain-telemetry)
         for (const forbiddenStatic of ['/.env', '/.git/config', '/.brain-telemetry/usage.jsonl', '/..%2Fpackage.json']) {
             const dotRes = await httpRequest({ hostname: '127.0.0.1', port, reqPath: forbiddenStatic });
             assert.strictEqual(dotRes.status, 403, `Static request to ${forbiddenStatic} must return 403`);
         }
+        for (const forbiddenApiFile of ['.env', '.git/config', '.brain-telemetry/audit.jsonl', '../package.json']) {
+            const apiDotRes = await httpRequest({
+                hostname: '127.0.0.1',
+                port,
+                reqPath: `/api/file?path=${encodeURIComponent(forbiddenApiFile)}`
+            });
+            assert.strictEqual(apiDotRes.status, 403, `GET /api/file for ${forbiddenApiFile} must return 403`);
+        }
+        const legitBridgeDotfile = await httpRequest({
+            hostname: '127.0.0.1',
+            port,
+            reqPath: '/api/file?path=.clinerules'
+        });
+        assert.strictEqual(legitBridgeDotfile.status, 200, 'Legitimate AI bridge dotfile (.clinerules) must remain readable via /api/file');
 
         // Cockpit index.html e ordem de carregamento do interceptor em vault.js
         const indexRes = await httpRequest({ hostname: '127.0.0.1', port, reqPath: '/' });

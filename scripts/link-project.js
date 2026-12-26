@@ -192,9 +192,9 @@ External repository linked to AI Second Brain.
         ));
     }
 
-    // Pontes de Governança Agnóstica (para desenvolvedores que abrirem a pasta em qualquer IDE/IA)
+    // Pontes de Governança Agnóstica (para desenvolvedores que abrirem a pasta externa em qualquer IDE/IA)
     const { writeBridges } = require('./bridge-templates');
-    const bridgeResult = writeBridges({ projectDir: destLinkPath, projectName: safeName, rootDir: ROOT_DIR });
+    const bridgeResult = writeBridges({ projectDir: destLinkPath, projectName: safeName, rootDir: ROOT_DIR, pathPrefix: './' });
     bridgeResult.created.forEach(f => console.log(tr(`   + Criado: ${f} (Ponte de IA)`, `   + Created: ${f} (AI bridge)`)));
 }
 

@@ -36,24 +36,87 @@ const BRIDGES = {
 
 const ALL_KEYS = Object.keys(BRIDGES);
 
+function isExternalLinkedProject(projectDir) {
+    if (!projectDir) return false;
+    try {
+        return fs.lstatSync(projectDir).isSymbolicLink();
+    } catch (_) {
+        return false;
+    }
+}
+
 function normalizePrefix(prefix, projectName) {
-    let p = (prefix === undefined || prefix === null || String(prefix).trim() === '')
+    const cleaned = (prefix === undefined || prefix === null)
+        ? ''
+        : String(prefix).replace(/[\u0000-\u001F\u007F`<>|"*?]/g, '').trim();
+    let p = cleaned === ''
         ? `projects/${projectName}/`
-        : String(prefix).trim().replace(/\\/g, '/');
+        : cleaned.replace(/\\/g, '/');
     if (!p.endsWith('/')) p += '/';
     return p;
 }
 
-function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir } = {}) {
+function resolveDefaultBridgePrefix({ projectDir, projectName, pathPrefix } = {}) {
+    if (pathPrefix !== undefined && pathPrefix !== null && String(pathPrefix).trim() !== '') {
+        return normalizePrefix(pathPrefix, projectName);
+    }
+    if (isExternalLinkedProject(projectDir)) {
+        return './';
+    }
+    return normalizePrefix('', projectName);
+}
+
+function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir, lang, generation = 'current' } = {}) {
     const meta = BRIDGES[tool] || BRIDGES.agents;
     const p = normalizePrefix(pathPrefix, projectName);
     const isHubPath = p === `projects/${projectName}/`;
+    const pick = (ptStr, enStr) => {
+        if (lang === 'en') return enStr;
+        if (lang === 'pt') return ptStr;
+        return tr(ptStr, enStr);
+    };
 
     const globalLessons = isHubPath && rootDir
-        ? tr(`\n6. Lições globais do framework: \`memory/lessons-learned.md\``, `\n6. Framework global lessons: \`memory/lessons-learned.md\``)
+        ? pick(`\n6. Lições globais do framework: \`memory/lessons-learned.md\``, `\n6. Framework global lessons: \`memory/lessons-learned.md\``)
         : '';
 
-    return tr(
+    const jevBulletPt = generation === 'v1.5.2'
+        ? `- **Código determinístico primeiro (AI Decision Gate):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver.`
+        : `- **Código determinístico primeiro (AI Decision Gate / Padrão JEV):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver. Para fluxos de classificação, triagem ou decisão, proponha e implemente o padrão **AIJev / JEV** (\`IDecisionProvider\` + \`RulesDecisionProvider\` retornando \`decision\`, \`ruleId\`, \`confidence\` e \`rationale\`) em vez de chamar LLM diretamente.`;
+
+    const jevBulletEn = generation === 'v1.5.2'
+        ? `- **Deterministic code first (AI Decision Gate):** Prefer deterministic rules and code over AI/LLM calls when a direct solution solves it.`
+        : `- **Deterministic code first (AI Decision Gate / JEV Pattern):** Prefer deterministic rules and code over AI/LLM calls when a direct solution solves it. For classification, triage, or decision workflows, propose and implement the **AIJev / JEV** pattern (\`IDecisionProvider\` + \`RulesDecisionProvider\` returning \`decision\`, \`ruleId\`, \`confidence\`, and \`rationale\`) instead of calling an LLM directly.`;
+
+    const includeMcpSection = generation !== 'v1.5.2' && generation !== 'v1.6.0';
+    const includeProposeLesson = generation === 'current';
+
+    const proposeLessonPt = includeProposeLesson
+        ? `\n- **Quando o desenvolvedor corrigir um erro recorrente, convenção ou desvio arquitetural:** proponha a lição em quarentena com \`propose_lesson\` para aprovação em 1 clique no Cockpit.`
+        : '';
+    const proposeLessonEn = includeProposeLesson
+        ? `\n- **When the developer corrects a recurring mistake, convention, or architectural drift:** queue a lesson draft via \`propose_lesson\` for 1-click human approval in the Cockpit.`
+        : '';
+
+    const mcpSectionPt = includeMcpSection ? `
+
+## 5. Integração Automática via MCP (Economia de Contexto & Telemetria)
+Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
+- **Antes de criar páginas, formulários, endpoints ou alterar código relevante:** chame automaticamente \`get_project_context(project="${projectName}", topic="<resumo da tarefa>")\` para receber contexto cirúrgico sem precisar varrer o repositório inteiro.
+- **Para dúvidas técnicas, padrões ou histórico:** use \`search_brain\` ou \`get_research_summary\` antes de ler múltiplos arquivos.
+- **Antes de sugerir chamadas a LLMs ou regras de decisão:** consulte \`check_decision_gate\` (0ms).${proposeLessonPt}
+- **Ao concluir uma entrega relevante:** registre um resumo conciso com \`log_dev_session\`.` : '';
+
+    const mcpSectionEn = includeMcpSection ? `
+
+## 5. Automatic MCP Integration (Surgical Context & Telemetry)
+When the **\`ai-second-brain\`** MCP server is available in this IDE:
+- **Before creating pages, forms, endpoints, or making meaningful code changes:** automatically call \`get_project_context(project="${projectName}", topic="<short task summary>")\` to receive surgical context without scanning the whole repository.
+- **For technical questions, patterns, or prior research:** call \`search_brain\` or \`get_research_summary\` before reading multiple files.
+- **Before proposing LLM calls or decision logic:** call \`check_decision_gate\` (0ms).${proposeLessonEn}
+- **When finishing a meaningful task:** call \`log_dev_session\` with a concise summary.` : '';
+
+    return pick(
 `# Instruções para ${meta.tool} — ${projectName}
 
 > Projeto governado pelo **AI Second Brain**. Estas regras valem para TODA resposta e TODA alteração de código neste repositório.
@@ -71,7 +134,7 @@ function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir 
 - **Zero fabricação:** NUNCA invente bibliotecas, telas, endpoints, tabelas ou regras de negócio que não estejam nos contratos ou no pedido explícito do desenvolvedor.
 - **Transparência sobre lacunas:** Se uma informação não estiver documentada nos contratos, diga explicitamente: *"não consta nos contratos"* e pergunte antes de assumir.
 - **Proteção de stack e arquitetura:** NUNCA proponha tecnologia fora da stack oficial nem altere a arquitetura sem antes sugerir o registro de um novo ADR em \`${p}DECISIONS/\`.
-- **Código determinístico primeiro (AI Decision Gate / Padrão JEV):** Prefira regras e código determinístico a chamadas de IA/LLM quando uma solução direta resolver. Para fluxos de classificação, triagem ou decisão, proponha e implemente o padrão **AIJev / JEV** (\`IDecisionProvider\` + \`RulesDecisionProvider\` retornando \`decision\`, \`ruleId\`, \`confidence\` e \`rationale\`) em vez de chamar LLM diretamente.
+${jevBulletPt}
 - **Segurança:** NUNCA grave segredos, chaves de API, tokens ou senhas em código, logs ou documentação.
 - **Catálogos dinâmicos:** NUNCA crie listas fixas (hardcoded) de modelos de IA; catálogos de modelos devem ser obtidos dinamicamente via API.
 
@@ -82,15 +145,7 @@ function buildBridgeContent({ projectName, tool = 'agents', pathPrefix, rootDir 
 4. **Humano no controle:** Nunca grave alterações nos contratos sem a confirmação do desenvolvedor.
 
 ## 4. Verificação de Aderência
-Se o desenvolvedor perguntar *"o que dizem suas instruções do projeto?"*, leia os contratos da Seção 1 e responda citando o nome do projeto, a stack oficial lida de \`${p}PROJECT.md\`, o status atual lido de \`${p}CURRENT_STATE.md\` e as regras das Seções 2 e 3.
-
-## 5. Integração Automática via MCP (Economia de Contexto & Telemetria)
-Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
-- **Antes de criar páginas, formulários, endpoints ou alterar código relevante:** chame automaticamente \`get_project_context(project="${projectName}", topic="<resumo da tarefa>")\` para receber contexto cirúrgico sem precisar varrer o repositório inteiro.
-- **Para dúvidas técnicas, padrões ou histórico:** use \`search_brain\` ou \`get_research_summary\` antes de ler múltiplos arquivos.
-- **Antes de sugerir chamadas a LLMs ou regras de decisão:** consulte \`check_decision_gate\` (0ms).
-- **Quando o desenvolvedor corrigir um erro recorrente, convenção ou desvio arquitetural:** proponha a lição em quarentena com \`propose_lesson\` para aprovação em 1 clique no Cockpit.
-- **Ao concluir uma entrega relevante:** registre um resumo conciso com \`log_dev_session\`.
+Se o desenvolvedor perguntar *"o que dizem suas instruções do projeto?"*, leia os contratos da Seção 1 e responda citando o nome do projeto, a stack oficial lida de \`${p}PROJECT.md\`, o status atual lido de \`${p}CURRENT_STATE.md\` e as regras das Seções 2 e 3.${mcpSectionPt}
 `,
 `# Instructions for ${meta.tool} — ${projectName}
 
@@ -109,7 +164,7 @@ Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
 - **Zero fabrication:** NEVER invent libraries, screens, endpoints, tables or business rules that are not in the contracts or in the developer's explicit request.
 - **Gap transparency:** If information is not documented in the contracts, state explicitly: *"not in the contracts"* and ask before assuming.
 - **Stack & architecture protection:** NEVER propose technology outside the official stack or change the architecture without first suggesting a new ADR in \`${p}DECISIONS/\`.
-- **Deterministic code first (AI Decision Gate / JEV Pattern):** Prefer deterministic rules and code over AI/LLM calls when a direct solution solves it. For classification, triage, or decision workflows, propose and implement the **AIJev / JEV** pattern (\`IDecisionProvider\` + \`RulesDecisionProvider\` returning \`decision\`, \`ruleId\`, \`confidence\`, and \`rationale\`) instead of calling an LLM directly.
+${jevBulletEn}
 - **Security:** NEVER write secrets, API keys, tokens or passwords in code, logs or documentation.
 - **Dynamic catalogs:** NEVER hardcode lists of AI models; model catalogs must be fetched dynamically via API.
 
@@ -120,15 +175,7 @@ Se o servidor MCP **\`ai-second-brain\`** estiver disponível nesta IDE:
 4. **Human in the loop:** Never write changes to the contracts without the developer's confirmation.
 
 ## 4. Adherence Check
-If the developer asks *"what do your project instructions say?"*, read the contracts in Section 1 and answer citing the project name, the official stack read from \`${p}PROJECT.md\`, the current status read from \`${p}CURRENT_STATE.md\`, and the rules in Sections 2 and 3.
-
-## 5. Automatic MCP Integration (Surgical Context & Telemetry)
-When the **\`ai-second-brain\`** MCP server is available in this IDE:
-- **Before creating pages, forms, endpoints, or making meaningful code changes:** automatically call \`get_project_context(project="${projectName}", topic="<short task summary>")\` to receive surgical context without scanning the whole repository.
-- **For technical questions, patterns, or prior research:** call \`search_brain\` or \`get_research_summary\` before reading multiple files.
-- **Before proposing LLM calls or decision logic:** call \`check_decision_gate\` (0ms).
-- **When the developer corrects a recurring mistake, convention, or architectural drift:** queue a lesson draft via \`propose_lesson\` for 1-click human approval in the Cockpit.
-- **When finishing a meaningful task:** call \`log_dev_session\` with a concise summary.
+If the developer asks *"what do your project instructions say?"*, read the contracts in Section 1 and answer citing the project name, the official stack read from \`${p}PROJECT.md\`, the current status read from \`${p}CURRENT_STATE.md\`, and the rules in Sections 2 and 3.${mcpSectionEn}
 `);
 }
 
@@ -166,6 +213,334 @@ function getDefaultBridgeTools(rootDir) {
     return [active];
 }
 
+const OFFICIAL_SECTION_HEADING_RE = /^##\s+(?:1\.\s+(?:Contratos\s+de\s+Leitura|Mandatory\s+Contracts)|2\.\s+(?:Regras\s+Absolutas|Absolute\s+Governance)|3\.\s+(?:Ciclo\s+de\s+Atualiza[çc][ãa]o|Memory\s+Update)|4\.\s+(?:Verifica[çc][ãa]o\s+de\s+Ader[êe]ncia|Adherence\s+Check)|5\.\s+(?:Integra[çc][ãa]o\s+Autom[áa]tica\s+via\s+MCP|Automatic\s+MCP\s+Integration))\b/i;
+const CUSTOM_MARKER_RE = /^<!--\s*(?:CUSTOM\s+RULES|REGRAS\s+CUSTOMIZADAS|USER\s+RULES|PROJECT\s+CUSTOM\s+RULES)\b[^>]*-->/i;
+
+/**
+ * Separa o corpo oficial da ponte de eventuais seções/regras próprias adicionadas pelo
+ * desenvolvedor no final do arquivo (ex.: `## 6. Regras da Equipe`, `## Regras Específicas`,
+ * `<!-- CUSTOM RULES -->`).
+ */
+function splitBridgeCustomTail(rawContent) {
+    const norm = String(rawContent || '').replace(/\r\n/g, '\n');
+    if (!norm.trim()) {
+        return { officialBody: '', customTail: '' };
+    }
+
+    const lines = norm.split('\n');
+    const isBrainBridge = /^#\s+(?:Instru[çc][õo]es\s+para|Instructions\s+for)\b/im.test(norm) ||
+        /\bAI\s+Second\s+Brain\b/i.test(norm);
+
+    let inFence = false;
+    let seenOfficialSection1 = false;
+    let splitIdx = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (/^(?:```|~~~)/.test(trimmed)) {
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) continue;
+
+        if (CUSTOM_MARKER_RE.test(trimmed)) {
+            splitIdx = i;
+            break;
+        }
+
+        if (isBrainBridge && /^##\s+/.test(trimmed)) {
+            if (/^##\s+1\.\s+/.test(trimmed)) {
+                seenOfficialSection1 = true;
+                continue;
+            }
+            if (OFFICIAL_SECTION_HEADING_RE.test(trimmed)) {
+                continue;
+            }
+            if (seenOfficialSection1) {
+                splitIdx = i;
+                break;
+            }
+        }
+    }
+
+    if (splitIdx === -1) {
+        return { officialBody: norm, customTail: '' };
+    }
+
+    // Se houver um separador `---` imediatamente antes da seção customizada do dev, inclui no customTail
+    let effectiveSplit = splitIdx;
+    let prev = splitIdx - 1;
+    while (prev >= 0 && lines[prev].trim() === '') prev--;
+    if (prev >= 0 && /^---+$/.test(lines[prev].trim())) {
+        effectiveSplit = prev;
+    }
+
+    const officialBody = lines.slice(0, effectiveSplit).join('\n').trimEnd();
+    const customTail = lines.slice(effectiveSplit).join('\n').trim();
+    return { officialBody, customTail };
+}
+
+function existsExactFile(filePath) {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    try {
+        const st = fs.statSync(filePath);
+        if (!st.isFile()) return false;
+        const parentDir = path.dirname(filePath);
+        const baseName = path.basename(filePath);
+        return fs.readdirSync(parentDir).includes(baseName);
+    } catch (_) {
+        return false;
+    }
+}
+
+function safeRealpath(p) {
+    try {
+        return fs.realpathSync(p);
+    } catch (_) {
+        return path.resolve(p);
+    }
+}
+
+function isInsideProjectDir(candidatePath, projectDir) {
+    const realProj = safeRealpath(projectDir).replace(/[\\/]+$/, '');
+    const realCand = safeRealpath(candidatePath).replace(/[\\/]+$/, '');
+    const cmpProj = process.platform === 'win32' ? realProj.toLowerCase() : realProj;
+    const cmpCand = process.platform === 'win32' ? realCand.toLowerCase() : realCand;
+    const sep = path.sep;
+    return cmpCand === cmpProj || cmpCand.startsWith(cmpProj + sep);
+}
+
+function validateBridgeContractRef(refPathRaw, { projectDir, rootDir, isExternalLink }) {
+    if (!refPathRaw) return false;
+    const cleaned = String(refPathRaw).trim().replace(/\\/g, '/');
+    if (!cleaned) return false;
+
+    // 1. Resolução relativa ao próprio diretório do projeto (obrigatória para repositórios externos vinculados)
+    const relToProj = path.resolve(projectDir, cleaned);
+    if (existsExactFile(relToProj) && isInsideProjectDir(relToProj, projectDir)) {
+        return true;
+    }
+
+    // 2. Para projetos internos do Hub (`projects/<nome>`), aceita resolução a partir da raiz do Hub
+    // desde que aponte estritamente para dentro deste `projectDir` (pega projetos renomeados!)
+    if (!isExternalLink && rootDir) {
+        const relToRoot = path.resolve(rootDir, cleaned);
+        if (existsExactFile(relToRoot) && isInsideProjectDir(relToRoot, projectDir)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Inspeciona deterministicamente (0ms, zero IA) a saúde de um único arquivo de ponte do projeto.
+ * Classifica em: 'missing' | 'up_to_date' | 'outdated' | 'broken' | 'unknown'.
+ */
+function inspectBridgeFile({ projectDir, projectName, tool = 'agents', rootDir, pathPrefix } = {}) {
+    const root = rootDir || path.resolve(__dirname, '..');
+    const meta = BRIDGES[tool];
+    if (!meta || !projectDir) {
+        return { key: tool, file: meta ? meta.file : '', exists: false, status: 'missing', hasCustomTail: false, hasManualEdits: false };
+    }
+
+    const dest = path.join(projectDir, meta.file);
+    let exists = false;
+    try {
+        exists = fs.existsSync(dest);
+    } catch (_) {
+        return { key: tool, file: meta.file, exists: false, status: 'unknown', hasCustomTail: false, hasManualEdits: false };
+    }
+
+    if (!exists) {
+        return { key: tool, file: meta.file, exists: false, status: 'missing', hasCustomTail: false, hasManualEdits: false };
+    }
+
+    let rawContent = '';
+    try {
+        rawContent = fs.readFileSync(dest, 'utf-8');
+    } catch (_) {
+        return { key: tool, file: meta.file, exists: true, status: 'unknown', hasCustomTail: false, hasManualEdits: false };
+    }
+
+    const isExternalLink = isExternalLinkedProject(projectDir);
+    const defaultPrefix = resolveDefaultBridgePrefix({ projectDir, projectName, pathPrefix });
+    const hasExplicitPrefix = pathPrefix !== undefined && pathPrefix !== null && String(pathPrefix).trim() !== '';
+
+    const { officialBody, customTail } = splitBridgeCustomTail(rawContent);
+    const hasCustomTail = Boolean(customTail);
+    const normOfficial = officialBody.replace(/\r\n/g, '\n').trim();
+    const isBrainManaged = /\bAI\s+Second\s+Brain\b/i.test(normOfficial);
+
+    // Extrai referências a PROJECT.md e CURRENT_STATE.md entre crases
+    const projMatch = normOfficial.match(/`([^`\n]*PROJECT\.md)`/i);
+    const stateMatch = normOfficial.match(/`([^`\n]*CURRENT_STATE\.md)`/i);
+    const refProjectMd = projMatch ? projMatch[1].trim() : '';
+    const refCurrentStateMd = stateMatch ? stateMatch[1].trim() : '';
+
+    // Se é um arquivo de regras 100% artesanal pré-existente (ex.: .cursorrules de um repo externo)
+    if (!isBrainManaged && (!refProjectMd || !refCurrentStateMd)) {
+        const contractsExist = existsExactFile(path.join(projectDir, 'PROJECT.md')) &&
+            existsExactFile(path.join(projectDir, 'CURRENT_STATE.md'));
+        return {
+            key: tool,
+            file: meta.file,
+            exists: true,
+            status: contractsExist ? 'outdated' : 'broken',
+            reason: contractsExist ? 'custom_unmanaged_bridge' : 'missing_project_contracts',
+            detectedPrefix: '',
+            defaultPrefix,
+            hasCustomTail,
+            hasManualEdits: true
+        };
+    }
+
+    if (!refProjectMd || !refCurrentStateMd) {
+        return {
+            key: tool,
+            file: meta.file,
+            exists: true,
+            status: 'broken',
+            reason: 'missing_contract_refs',
+            detectedPrefix: '',
+            defaultPrefix,
+            hasCustomTail,
+            hasManualEdits: true
+        };
+    }
+
+    const validProjRef = validateBridgeContractRef(refProjectMd, { projectDir, rootDir: root, isExternalLink });
+    const validStateRef = validateBridgeContractRef(refCurrentStateMd, { projectDir, rootDir: root, isExternalLink });
+    const pathsValid = validProjRef && validStateRef;
+
+    const detectedPrefixRaw = refProjectMd.slice(0, Math.max(0, refProjectMd.length - 'PROJECT.md'.length));
+    const detectedPrefix = detectedPrefixRaw === '' ? './' : detectedPrefixRaw;
+
+    // Extrai eventual nome de projeto antigo do cabeçalho H1 (caso a pasta tenha sido renomeada)
+    const titleProjMatch = normOfficial.match(/^#\s+(?:Instru[çc][õo]es\s+para|Instructions\s+for)\s+.+?\s+—\s+([^\r\n]+)$/m);
+    const candidateNames = Array.from(new Set([projectName, titleProjMatch ? titleProjMatch[1].trim() : projectName].filter(Boolean)));
+    const candidatePrefixes = Array.from(new Set([defaultPrefix, detectedPrefixRaw, detectedPrefix].filter(v => v !== undefined)));
+
+    const matchesTemplate = (generations, names, prefixes) => {
+        for (const gen of generations) {
+            for (const lang of ['pt', 'en']) {
+                for (const pName of names) {
+                    for (const pref of prefixes) {
+                        const expected = buildBridgeContent({
+                            projectName: pName,
+                            tool,
+                            pathPrefix: pref === '' ? './' : pref,
+                            rootDir: root,
+                            lang,
+                            generation: gen
+                        }).replace(/\r\n/g, '\n').trim();
+                        if (normOfficial === expected) {
+                            return gen;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    };
+
+    if (!pathsValid) {
+        const matchedGen = matchesTemplate(['current', 'v1.7.0', 'v1.6.0', 'v1.5.2'], candidateNames, candidatePrefixes);
+        return {
+            key: tool,
+            file: meta.file,
+            exists: true,
+            status: 'broken',
+            reason: isExternalLink && /^projects\//i.test(refProjectMd) ? 'external_hub_prefix' : 'broken_contract_path',
+            matchedGeneration: matchedGen,
+            detectedPrefix: detectedPrefixRaw,
+            defaultPrefix,
+            hasCustomTail,
+            hasManualEdits: !matchedGen
+        };
+    }
+
+    // Com caminhos válidos, verifica se coincide com o template oficial atual (PT ou EN)
+    const acceptableCurrentPrefixes = hasExplicitPrefix
+        ? [defaultPrefix]
+        : Array.from(new Set([defaultPrefix, detectedPrefixRaw, detectedPrefix]));
+
+    const currentMatch = matchesTemplate(['current'], [projectName], acceptableCurrentPrefixes);
+    if (currentMatch) {
+        return {
+            key: tool,
+            file: meta.file,
+            exists: true,
+            status: 'up_to_date',
+            reason: null,
+            matchedGeneration: 'current',
+            detectedPrefix: detectedPrefixRaw,
+            defaultPrefix,
+            hasCustomTail,
+            hasManualEdits: false
+        };
+    }
+
+    const legacyMatch = matchesTemplate(['current', 'v1.7.0', 'v1.6.0', 'v1.5.2'], candidateNames, candidatePrefixes);
+    return {
+        key: tool,
+        file: meta.file,
+        exists: true,
+        status: 'outdated',
+        reason: legacyMatch ? `legacy_${legacyMatch}` : 'manual_or_divergent',
+        matchedGeneration: legacyMatch,
+        detectedPrefix: detectedPrefixRaw,
+        defaultPrefix,
+        hasCustomTail,
+        hasManualEdits: !legacyMatch
+    };
+}
+
+/**
+ * Inspeciona todas as 7 pontes suportadas em um projeto e retorna diagnóstico consolidado.
+ */
+function inspectProjectBridges({ projectDir, projectName, rootDir, pathPrefix } = {}) {
+    const root = rootDir || path.resolve(__dirname, '..');
+    const isExternalLink = isExternalLinkedProject(projectDir);
+    const defaultPrefix = resolveDefaultBridgePrefix({ projectDir, projectName, pathPrefix });
+    const bridges = {};
+
+    let activeCount = 0;
+    let upToDateCount = 0;
+    let outdatedCount = 0;
+    let brokenCount = 0;
+    let anyManualEdits = false;
+
+    for (const key of ALL_KEYS) {
+        const info = inspectBridgeFile({ projectDir, projectName, tool: key, rootDir: root, pathPrefix });
+        bridges[key] = info;
+        if (info.exists) {
+            activeCount++;
+            if (info.status === 'up_to_date') upToDateCount++;
+            else if (info.status === 'outdated') outdatedCount++;
+            else if (info.status === 'broken') brokenCount++;
+            if (info.status !== 'up_to_date' && info.hasManualEdits) {
+                anyManualEdits = true;
+            }
+        }
+    }
+
+    return {
+        projectName,
+        isExternalLink,
+        defaultPrefix,
+        bridges,
+        summary: {
+            activeCount,
+            upToDateCount,
+            outdatedCount,
+            brokenCount,
+            needsUpdateCount: outdatedCount + brokenCount,
+            anyManualEdits
+        }
+    };
+}
+
 /**
  * Grava pontes no diretório do projeto.
  * @param {object} o
@@ -173,28 +548,79 @@ function getDefaultBridgeTools(rootDir) {
  * @param {string} o.projectName
  * @param {string} [o.rootDir]    Diretório raiz do AI Second Brain
  * @param {string[]} [o.tools]    Chaves de BRIDGES (padrão: ponte do motor ativo na Arquitetura do Sistema)
- * @param {string} [o.pathPrefix] Prefixo dos caminhos dentro das pontes
+ * @param {string} [o.pathPrefix] Prefixo dos caminhos dentro das pontes (auto-detecta `./` para links externos)
  * @param {boolean} [o.overwrite] Sobrescrever existentes (padrão: false)
- * @returns {{created:string[], skipped:string[]}}
+ * @param {boolean} [o.preserveCustomTail] Preservar seções customizadas adicionadas pelo dev no final (padrão: true)
+ * @param {string} [o.lang]       Idioma explícito opcional ('pt' | 'en')
+ * @returns {{created:string[], skipped:string[], preservedCustom:string[]}}
  */
-function writeBridges({ projectDir, projectName, rootDir, tools, pathPrefix, overwrite = false }) {
+function writeBridges({ projectDir, projectName, rootDir, tools, pathPrefix, overwrite = false, preserveCustomTail = true, lang }) {
     let effectiveTools;
     if (tools && tools.length) {
         effectiveTools = (tools.includes('--all') || tools.includes('all')) ? ALL_KEYS : tools;
     } else {
         effectiveTools = getDefaultBridgeTools(rootDir);
     }
+    const effectivePrefix = resolveDefaultBridgePrefix({ projectDir, projectName, pathPrefix });
     const keys = effectiveTools.filter(k => BRIDGES[k]);
     const created = [];
     const skipped = [];
+    const preservedCustom = [];
     for (const key of keys) {
         const dest = path.join(projectDir, BRIDGES[key].file);
-        if (!overwrite && fs.existsSync(dest)) { skipped.push(BRIDGES[key].file); continue; }
+        const existed = fs.existsSync(dest);
+        if (!overwrite && existed) { skipped.push(BRIDGES[key].file); continue; }
+
+        let customTail = '';
+        if (existed && preserveCustomTail !== false) {
+            try {
+                const prevRaw = fs.readFileSync(dest, 'utf-8');
+                customTail = splitBridgeCustomTail(prevRaw).customTail;
+            } catch (_) {}
+        }
+
+        let nextContent = buildBridgeContent({ projectName, tool: key, pathPrefix: effectivePrefix, rootDir, lang });
+        if (customTail) {
+            nextContent = nextContent.trimEnd() + '\n\n' + customTail.trim() + '\n';
+            preservedCustom.push(BRIDGES[key].file);
+        }
+
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, buildBridgeContent({ projectName, tool: key, pathPrefix, rootDir }), 'utf-8');
+        fs.writeFileSync(dest, nextContent, 'utf-8');
         created.push(BRIDGES[key].file);
     }
-    return { created, skipped };
+    return { created, skipped, preservedCustom };
+}
+
+/**
+ * Atualiza apenas as pontes que JÁ existem no projeto (sem criar pontes de outras IDEs),
+ * preservando automaticamente seções customizadas finais do desenvolvedor.
+ */
+function updateActiveBridges({ projectDir, projectName, rootDir, pathPrefix, preserveCustomTail = true, onlyOutdatedOrBroken = false, lang } = {}) {
+    const inspection = inspectProjectBridges({ projectDir, projectName, rootDir, pathPrefix });
+    const activeKeys = ALL_KEYS.filter(key => {
+        const b = inspection.bridges[key];
+        if (!b || !b.exists) return false;
+        if (onlyOutdatedOrBroken) {
+            return b.status === 'outdated' || b.status === 'broken';
+        }
+        return true;
+    });
+
+    if (activeKeys.length === 0) {
+        return { created: [], skipped: [], preservedCustom: [] };
+    }
+
+    return writeBridges({
+        projectDir,
+        projectName,
+        rootDir,
+        tools: activeKeys,
+        pathPrefix,
+        overwrite: true,
+        preserveCustomTail,
+        lang
+    });
 }
 
 /**
@@ -836,8 +1262,14 @@ module.exports = {
     ALL_KEYS,
     buildBridgeContent,
     writeBridges,
+    updateActiveBridges,
     deleteBridges,
     normalizePrefix,
+    isExternalLinkedProject,
+    resolveDefaultBridgePrefix,
+    splitBridgeCustomTail,
+    inspectBridgeFile,
+    inspectProjectBridges,
     getActiveBridgeKey,
     getDefaultBridgeTools,
     buildIdeMcpPresets,

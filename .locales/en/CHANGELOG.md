@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.5] — 2026-12-26
+
+### 🔌 Deterministic AI Bridge Health, 1-Click Safe Upgrade & Custom Rule Preservation
+- **0ms Bridge Health Inspector & Cockpit Visual Chips (`scripts/bridge-templates.js`, `server.js`, `docs/brain-ui/app.js`, `style.css`, `cockpit-i18n.js`)**:
+  - Deterministic 0-token classification (bilingual `PT ⇄ EN` parity with zero false positives when toggling UI language) across 3 real states: **🟢 Up to date (`✓`)**, **🟡 Update available (amber `✓` + `↻` action)**, and **🔴 Broken contract path (`⚠️` + `↻` action)**.
+  - Contextual **`↻ Update active (N)`** button updating strictly the bridges already installed in that project without creating files for unused IDEs.
+  - **Developer Customization Protection (`splitBridgeCustomTail`)**: trailing custom sections appended by developers (e.g. `## 6. Rules...` or `<!-- CUSTOM RULES -->`) are automatically preserved and re-attached on upgrade, while manual edits inside core Sections 1–5 or pre-existing unmanaged rule files prompt explicit confirmation via `showBrainConfirm`.
+- **Smart Prefix Auto-Detection for External Linked Repositories (`scripts/bridge-templates.js`, `scripts/link-project.js`, `docs/brain-ui/app.js`)**:
+  - Native **`./`** prefix auto-detection for external repositories linked via symlink/junction (omitting Hub-only references) vs. `projects/<name>/` for internal projects, **per-project** custom prefix storage in the Cockpit with instant live recalculation, and sanitization against control characters/backticks.
+
+### 🛡️ Surgical Bridge Path Self-Healing & `/api/file` Zero-Trust Hardening
+- **Surgical Contract Casing Healing Inside Bridges (`scripts/project-healer.js`, `scripts/doctor.js`)**: `healProjectBridgePaths` surgically normalizes miscased filenames and backslashes for the 4 canonical contracts inside `.clinerules`, `.cursorrules`, `.windsurfrules`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.github/copilot-instructions.md` (preserving code blocks and custom rules), while `npm run doctor` emits a `BROKEN_AI_BRIDGE` warning when a bridge points to an invalid contract path.
+- **`/api/file` Containment (`server.js`, `scripts/test-security.js`)**: `isAllowedVaultFileApiTarget` extends Zero-Trust filtering to `GET/POST /api/file`, blocking `.env`, private keys (`*.pem`/`*.key`), `.git/*`, and `.brain-telemetry/*` while preserving legitimate bridge dotfiles and linked external projects.
+- **Automated Verification**: new `scripts/test-bridge-health.js` suite (**14/14 checks passing** in `npm test` and **57 JS scripts** verified by `npm run doctor`).
+
+---
+
 ## [1.7.4] — 2026-12-22
 
 ### 🛡️ Local Zero-Trust Hardening & Anti-Poisoning Memory Quarantine (ADR-G015 · Phases 0 & 2)

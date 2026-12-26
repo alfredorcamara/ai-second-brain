@@ -21,6 +21,16 @@ const CANONICAL_CONTRACT_FILES = [
     'LESSONS_LEARNED.md'
 ];
 
+const PROJECT_BRIDGE_FILES = [
+    '.cursorrules',
+    'CLAUDE.md',
+    '.windsurfrules',
+    'GEMINI.md',
+    '.github/copilot-instructions.md',
+    '.clinerules',
+    'AGENTS.md'
+];
+
 const IGNORED_DIRS = new Set([
     'node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'target',
     'vendor', '.vs', '.vscode', 'backups', '.archive', 'internals', '.internals'
@@ -529,6 +539,19 @@ function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolv
 
     const fixedLinks = targetFile ? healMarkdownFileLinks(targetFile, rootDir) : [];
 
+    // Se o arquivo alterado é uma ponte oficial ou um contrato foi renomeado, cura grafia de contratos nas pontes
+    if (targetFile) {
+        const relToProj = normalizePath(path.relative(projectDir, targetFile));
+        const isBridgeEvent = PROJECT_BRIDGE_FILES.some(b => b.toLowerCase() === relToProj.toLowerCase());
+        if (isBridgeEvent) {
+            fixedLinks.push(...healSingleBridgeFilePaths(targetFile, projectDir, rootDir));
+        } else if (renamed.length > 0) {
+            fixedLinks.push(...healProjectBridgePaths(projectDir, rootDir));
+        }
+    } else if (renamed.length > 0) {
+        fixedLinks.push(...healProjectBridgePaths(projectDir, rootDir));
+    }
+
     // Se um arquivo contratual foi renomeado ou PROJECT.md foi editado, revalida links e seção de governança do PROJECT.md.
     const projectMd = path.join(projectDir, 'PROJECT.md');
     const isProjectMdEvent = targetFile && path.resolve(targetFile) === path.resolve(projectMd);
@@ -546,6 +569,116 @@ function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolv
     };
 }
 
+function safeRealpath(p) {
+    try {
+        return fs.realpathSync(p);
+    } catch (_) {
+        return path.resolve(p);
+    }
+}
+
+function isSameDir(dirA, dirB) {
+    const a = safeRealpath(dirA).replace(/[\\/]+$/, '');
+    const b = safeRealpath(dirB).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/**
+ * Corrige cirurgicamente apenas erros determinísticos de grafia/capitalização dos 4 contratos
+ * canônicos (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`) e barras
+ * invertidas dentro de referências inline (`...`) de um arquivo de ponte oficial, preservando
+ * blocos de código cercados (```...```) e qualquer regra customizada do desenvolvedor.
+ */
+function healSingleBridgeFilePaths(bridgeFilePath, projectDir, rootDir = path.resolve(__dirname, '..')) {
+    const fixed = [];
+    if (!bridgeFilePath || !fs.existsSync(bridgeFilePath)) return fixed;
+
+    let rawContent;
+    try {
+        rawContent = fs.readFileSync(bridgeFilePath, 'utf-8');
+    } catch (_) {
+        return fixed;
+    }
+
+    const relSource = normalizePath(path.relative(rootDir, bridgeFilePath));
+    const fencedParts = rawContent.split(/(```[\s\S]*?```)/g);
+    let fileChanged = false;
+
+    for (let i = 0; i < fencedParts.length; i += 2) {
+        fencedParts[i] = fencedParts[i].replace(/`([^`\r\n]+)`/g, (fullMatch, spanRaw) => {
+            const trimmed = spanRaw.trim();
+            if (!/^[A-Za-z0-9_.\-\/\\]+\.md$/i.test(trimmed)) {
+                return fullMatch;
+            }
+
+            const normSpan = normalizePath(trimmed);
+            const slashIdx = normSpan.lastIndexOf('/');
+            const dirPrefix = slashIdx >= 0 ? normSpan.slice(0, slashIdx + 1) : '';
+            const baseName = slashIdx >= 0 ? normSpan.slice(slashIdx + 1) : normSpan;
+
+            const canonical = CANONICAL_MAP.get(normalizeIdentifier(baseName));
+            if (!canonical) return fullMatch;
+
+            const hadBackslash = trimmed.includes('\\');
+            if (baseName === canonical && !hadBackslash) {
+                return fullMatch;
+            }
+
+            // Verifica se o diretório referenciado resolve para `projectDir` (relativo ao projeto ou ao Hub)
+            const candidateDirs = [
+                path.resolve(projectDir, dirPrefix || '.'),
+                path.resolve(rootDir, dirPrefix || '.')
+            ];
+            const pointsToProjectRoot = candidateDirs.some(d => isSameDir(d, projectDir));
+            if (!pointsToProjectRoot) return fullMatch;
+
+            const canonicalOnDisk = path.join(projectDir, canonical);
+            if (!existsWithExactCase(canonicalOnDisk)) return fullMatch;
+
+            const replacementSpan = dirPrefix + canonical;
+            if (replacementSpan === spanRaw) return fullMatch;
+
+            fileChanged = true;
+            fixed.push({
+                type: 'BRIDGE_PATH_FIXED',
+                file: relSource,
+                from: spanRaw,
+                to: replacementSpan
+            });
+            return '`' + replacementSpan + '`';
+        });
+    }
+
+    if (fileChanged) {
+        const updated = fencedParts.join('');
+        if (updated !== rawContent) {
+            try {
+                fs.writeFileSync(bridgeFilePath, updated, 'utf-8');
+            } catch (_) {
+                return [];
+            }
+        }
+    }
+
+    return fixed;
+}
+
+/**
+ * Executa auto-cura cirúrgica de grafia de contratos em todas as pontes existentes do projeto.
+ */
+function healProjectBridgePaths(projectDir, rootDir = path.resolve(__dirname, '..')) {
+    const fixed = [];
+    if (!projectDir || !fs.existsSync(projectDir)) return fixed;
+
+    for (const rel of PROJECT_BRIDGE_FILES) {
+        const full = path.join(projectDir, rel);
+        if (fs.existsSync(full)) {
+            fixed.push(...healSingleBridgeFilePaths(full, projectDir, rootDir));
+        }
+    }
+    return fixed;
+}
+
 /**
  * Executa auto-cura completa em um único projeto (`projects/<nome>`).
  */
@@ -561,6 +694,7 @@ function healProject(projectDir, rootDir = path.resolve(__dirname, '..')) {
     for (const mdFile of mdFiles) {
         fixedLinks.push(...healMarkdownFileLinks(mdFile, rootDir));
     }
+    fixedLinks.push(...healProjectBridgePaths(projectDir, rootDir));
     fixedLinks.push(...healProjectGovernanceLinks(projectDir, rootDir));
 
     return {
@@ -615,6 +749,8 @@ module.exports = {
     replaceLinkInMarkdownOutsideCode,
     healProjectContractFilenames,
     healMarkdownFileLinks,
+    healSingleBridgeFilePaths,
+    healProjectBridgePaths,
     healProjectGovernanceLinks,
     healProjectFileEvent,
     healProject,

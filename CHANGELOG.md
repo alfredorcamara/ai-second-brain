@@ -7,6 +7,23 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.5] — 2026-12-26
+
+### 🔌 Saúde Determinística de Pontes de IA, Atualização em 1 Clique & Preservação de Regras Próprias
+- **Inspetor de Saúde a 0ms & Chips Visuais no Cockpit (`scripts/bridge-templates.js`, `server.js`, `docs/brain-ui/app.js`, `style.css`, `cockpit-i18n.js`)**:
+  - Classificação determinística (zero tokens, compatível com `PT ⇄ EN` sem falsos positivos ao trocar idioma) de cada ponte ativa em 3 estados reais: **🟢 Atualizada (`✓`)**, **🟡 Atualização disponível (`✓` âmbar + botão `↻`)** e **🔴 Caminho quebrado (`⚠️` + botão `↻`)**.
+  - Novo botão contextual **`↻ Atualizar ativas (N)`** que atualiza somente as pontes já instaladas no projeto (sem criar arquivos de IDEs não utilizadas).
+  - **Proteção de customizações do desenvolvedor (`splitBridgeCustomTail`)**: seções extras adicionadas no final da ponte (ex.: `## 6. Regras...` ou `<!-- CUSTOM RULES -->`) são preservadas e reanexadas automaticamente na atualização; edições manuais feitas no meio das Seções 1–5 ou pontes artesanais pré-existentes solicitam confirmação explícita via `showBrainConfirm`.
+- **Prefixo Inteligente para Repositórios Externos Vinculados (`scripts/bridge-templates.js`, `scripts/link-project.js`, `docs/brain-ui/app.js`)**:
+  - Auto-detecção nativa do prefixo **`./`** para projetos externos vinculados via junção/symlink (omitindo referências internas ao Hub) vs. `projects/<nome>/` para projetos internos, isolamento do prefixo customizado **por projeto** no Cockpit com recálculo instantâneo e sanitização contra caracteres de controle/crases.
+
+### 🛡️ Auto-Cura Cirúrgica nas Pontes & Blindagem Extra em `/api/file`
+- **Cura Cirúrgica de Contratos nas Pontes (`scripts/project-healer.js`, `scripts/doctor.js`)**: `healProjectBridgePaths` corrige automaticamente apenas erros de grafia/capitalização e barras invertidas dos 4 contratos canônicos dentro de `.clinerules`, `.cursorrules`, `.windsurfrules`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` e `.github/copilot-instructions.md` (preservando blocos de código e regras do dev), e o `npm run doctor` emite aviso `BROKEN_AI_BRIDGE` quando uma ponte aponta para contrato inválido.
+- **Blindagem de `/api/file` (`server.js`, `scripts/test-security.js`)**: `isAllowedVaultFileApiTarget` estende a contenção Zero-Trust às rotas `GET/POST /api/file`, bloqueando `.env`, chaves privadas (`*.pem`/`*.key`), `.git/*` e `.brain-telemetry/*`, mantendo liberados os dotfiles oficiais de pontes e projetos vinculados.
+- **Testes Automatizados**: nova suíte `scripts/test-bridge-health.js` (**14/14 verificações aprovadas** no `npm test` e **57 scripts JS** validados no `npm run doctor`).
+
+---
+
 ## [1.7.4] — 2026-12-22
 
 ### 🛡️ Blindagem Local Zero-Trust & Quarentena Anti-Envenenamento (ADR-G015 · Fases 0 e 2)

@@ -243,6 +243,27 @@ function checkProjects() {
             }
         }
 
+        // Verifica pontes de IA quebradas (apenas quando os contratos obrigatórios do projeto existem)
+        if (requiredFiles.every(req => fs.existsSync(path.join(projDir, req)))) {
+            try {
+                const { inspectProjectBridges } = require('./bridge-templates');
+                const bridgeReport = inspectProjectBridges({ projectDir: projDir, projectName: proj, rootDir: ROOT_DIR });
+                for (const bInfo of Object.values(bridgeReport.bridges)) {
+                    if (bInfo.exists && bInfo.status === 'broken') {
+                        warnings.push({
+                            file: `projects/${proj}/${bInfo.file}`,
+                            type: 'BROKEN_AI_BRIDGE',
+                            target: bInfo.detectedPrefix ? `${bInfo.detectedPrefix}PROJECT.md` : bInfo.file,
+                            message: tr(
+                                `Ponte de IA aponta para caminho de contrato inválido neste projeto (use o botão '↻ Atualizar' na seção Pontes de IA do Cockpit)`,
+                                `AI bridge points to an invalid contract path for this project (use the '↻ Update' button in the Cockpit AI Bridges section)`
+                            )
+                        });
+                    }
+                }
+            } catch (_) {}
+        }
+
         // Verifica a seção '## Links' de PROJECT.md
         const projectMdPath = path.join(projDir, 'PROJECT.md');
         if (fs.existsSync(projectMdPath)) {

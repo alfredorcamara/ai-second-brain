@@ -398,13 +398,45 @@ function togglePwBridgePrefixRow() {
 }
 window.togglePwBridgePrefixRow = togglePwBridgePrefixRow;
 
+function getProjectBridgePrefix(projectName) {
+    if (!projectName) return '';
+    try {
+        return (localStorage.getItem('brainBridgePrefix:' + projectName) || '').trim();
+    } catch (_) {
+        return '';
+    }
+}
+window.getProjectBridgePrefix = getProjectBridgePrefix;
+
+function setProjectBridgePrefix(projectName, val) {
+    if (!projectName) return;
+    try {
+        const cleaned = String(val || '').trim();
+        if (cleaned) localStorage.setItem('brainBridgePrefix:' + projectName, cleaned);
+        else localStorage.removeItem('brainBridgePrefix:' + projectName);
+    } catch (_) {}
+}
+window.setProjectBridgePrefix = setProjectBridgePrefix;
+
+async function onProjectBridgePrefixChange(projectName, val) {
+    setProjectBridgePrefix(projectName, val);
+    if (projectName && currentView === 'project-workspace') {
+        await openProjectWorkspace(projectName, 'overview');
+    }
+}
+window.onProjectBridgePrefixChange = onProjectBridgePrefixChange;
+
 function renderProjectBridgesChips(projectName) {
     const files = (window.VAULT && window.VAULT.data && window.VAULT.data.files) || [];
     const prefix = `projects/${projectName}/`;
     const projFiles = files.filter(f => f.path.startsWith(prefix));
-    const govFiles = (typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name === projectName && Array.isArray(currentProjectData.governanceFiles))
+    const isCurrentProj = typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name === projectName;
+    const govFiles = (isCurrentProj && Array.isArray(currentProjectData.governanceFiles))
         ? currentProjectData.governanceFiles
         : [];
+    const bridgeHealthMap = (isCurrentProj && currentProjectData.bridgeHealth && currentProjectData.bridgeHealth.bridges)
+        ? currentProjectData.bridgeHealth.bridges
+        : null;
     const selectedEngine = (typeof getSelectedAiEngine === 'function') ? getSelectedAiEngine() : 'antigravity';
     const preferredKey = selectedEngine === 'universal' ? 'agents' : selectedEngine;
 
@@ -421,12 +453,25 @@ function renderProjectBridgesChips(projectName) {
     const enriched = bridges.map((b, idx) => {
         const fullPath = `${prefix}${b.file}`;
         const inVault = projFiles.some(f => f.path.toLowerCase() === fullPath.toLowerCase());
-        const inGov = govFiles.some(g => (g.path && g.path.toLowerCase() === fullPath.toLowerCase()) || (g.bridgeKey && g.bridgeKey === b.key));
+        const govMatch = govFiles.find(g => (g.path && g.path.toLowerCase() === fullPath.toLowerCase()) || (g.bridgeKey && g.bridgeKey === b.key));
+        const bh = bridgeHealthMap ? bridgeHealthMap[b.key] : null;
+        const exists = Boolean((bh && bh.exists) || inVault || govMatch);
+        let status = 'up_to_date';
+        if (bh && bh.status && bh.status !== 'missing' && bh.status !== 'unknown') {
+            status = bh.status;
+        } else if (govMatch && govMatch.bridgeStatus) {
+            status = govMatch.bridgeStatus;
+        }
+        const hasCustomTail = Boolean((bh && bh.hasCustomTail) || (govMatch && govMatch.hasCustomTail));
+        const hasManualEdits = Boolean((bh && bh.hasManualEdits) || (govMatch && govMatch.hasManualEdits));
         return {
             ...b,
             idx,
             fullPath,
-            exists: inVault || inGov,
+            exists,
+            status,
+            hasCustomTail,
+            hasManualEdits,
             isPreferred: b.key === preferredKey
         };
     });
@@ -440,8 +485,35 @@ function renderProjectBridgesChips(projectName) {
 
     return enriched.map(b => {
         if (b.exists) {
+            if (b.status === 'broken') {
+                return `
+                <div class="pw-bridge-chip broken" onclick="navigateTo('${b.fullPath}')" title="Caminho de contrato inválido em ${b.file}! Clique para visualizar ou em ↻ para corrigir">
+                    <span class="pw-bridge-status">⚠️</span>
+                    <span class="pw-bridge-icon">${b.icon}</span>
+                    <span class="pw-bridge-ide">${b.ide}</span>
+                    <code class="pw-bridge-file">${b.label}</code>
+                    <span class="pw-bridge-sync broken" onclick="event.stopPropagation(); updateSingleAiBridge('${projectName}', '${b.key}', '${b.label}', ${b.hasManualEdits ? 'true' : 'false'})" title="Corrigir apontamentos de ${b.file} em 1 clique">↻</span>
+                    <span class="pw-bridge-del" onclick="event.stopPropagation(); deleteAiBridge('${projectName}', '${b.key}', '${b.label}')" title="Excluir ponte ${b.file} do disco">×</span>
+                </div>
+                `;
+            }
+            if (b.status === 'outdated') {
+                return `
+                <div class="pw-bridge-chip outdated" onclick="navigateTo('${b.fullPath}')" title="Atualização disponível para ${b.file}! Clique para visualizar ou em ↻ para atualizar">
+                    <span class="pw-bridge-status">✓</span>
+                    <span class="pw-bridge-icon">${b.icon}</span>
+                    <span class="pw-bridge-ide">${b.ide}</span>
+                    <code class="pw-bridge-file">${b.label}</code>
+                    <span class="pw-bridge-sync" onclick="event.stopPropagation(); updateSingleAiBridge('${projectName}', '${b.key}', '${b.label}', ${b.hasManualEdits ? 'true' : 'false'})" title="Atualizar ${b.file} para a versão atual em 1 clique">↻</span>
+                    <span class="pw-bridge-del" onclick="event.stopPropagation(); deleteAiBridge('${projectName}', '${b.key}', '${b.label}')" title="Excluir ponte ${b.file} do disco">×</span>
+                </div>
+                `;
+            }
+            const activeTip = b.hasCustomTail
+                ? `Ponte ativa e atualizada (regras próprias preservadas)! Clique para visualizar ${b.file}`
+                : `Ponte ativa! Clique para visualizar ${b.file}`;
             return `
-                <div class="pw-bridge-chip active" onclick="navigateTo('${b.fullPath}')" title="Ponte ativa! Clique para visualizar ${b.file}">
+                <div class="pw-bridge-chip active" onclick="navigateTo('${b.fullPath}')" title="${activeTip}">
                     <span class="pw-bridge-status">✓</span>
                     <span class="pw-bridge-icon">${b.icon}</span>
                     <span class="pw-bridge-ide">${b.ide}</span>
@@ -463,6 +535,17 @@ function renderProjectBridgesChips(projectName) {
 }
 window.renderProjectBridgesChips = renderProjectBridgesChips;
 
+async function confirmManualBridgeOverwriteIfNeeded(targetLabel) {
+    return await showBrainConfirm({
+        title: 'Atualizar Ponte com Edições Manuais?',
+        badge: 'PROTEÇÃO DE CUSTOMIZAÇÕES',
+        icon: '🛡️',
+        danger: false,
+        okText: '↻ Atualizar Ponte',
+        message: `Detectamos edições manuais nas seções principais de <strong>${targetLabel}</strong>.<br><br><span style="font-size:12px; color:#94a3b8;">Seções extras adicionadas no final do arquivo (ex.: <code>## 6. Regras...</code> ou <code>&lt;!-- CUSTOM RULES --&gt;</code>) são preservadas automaticamente, mas alterações feitas no meio das Seções 1 a 5 serão alinhadas ao modelo oficial atual. Deseja prosseguir?</span>`
+    });
+}
+
 async function generateAiBridge(projectName, engineKey) {
     const projName = projectName || (currentProjectData ? currentProjectData.name : currentProject);
     if (!projName) return;
@@ -472,19 +555,36 @@ async function generateAiBridge(projectName, engineKey) {
         return;
     }
 
+    const isCurrentProj = typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name === projName;
+    if (isCurrentProj && currentProjectData.bridgeHealth) {
+        const bh = currentProjectData.bridgeHealth;
+        const needsConfirm = engineKey === 'universal'
+            ? Boolean(bh.summary && bh.summary.anyManualEdits)
+            : Boolean(bh.bridges && bh.bridges[engineKey] && bh.bridges[engineKey].exists && bh.bridges[engineKey].hasManualEdits);
+        if (needsConfirm) {
+            const labelTarget = engineKey === 'universal' ? 'uma ou mais pontes ativas' : (bh.bridges[engineKey].file || engineKey);
+            const ok = await confirmManualBridgeOverwriteIfNeeded(labelTarget);
+            if (!ok) return;
+        }
+    }
+
     const engine = AI_ENGINES[engineKey] || AI_ENGINES[getSelectedAiEngine()] || AI_ENGINES.cursor;
 
     try {
-        const pathPrefix = (localStorage.getItem('brainBridgePrefix') || '').trim();
+        const pathPrefix = getProjectBridgePrefix(projName);
         const resp = await fetch('/api/projects/' + encodeURIComponent(projName) + '/bridges', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ engine: engineKey, pathPrefix, overwrite: true })
+            body: JSON.stringify({ engine: engineKey, pathPrefix, overwrite: true, preserveCustomTail: true })
         });
         const data = await resp.json();
         if (!resp.ok || data.error) throw new Error(data.error || 'Falha ao gerar ponte.');
+        if (isCurrentProj && data.bridgeHealth) {
+            currentProjectData.bridgeHealth = data.bridgeHealth;
+        }
         const label = engineKey === 'universal' ? 'Todas as pontes de IA' : 'Ponte para <strong>' + (engine ? engine.label : engineKey) + '</strong>';
-        showSecondBrainToast('✨ ' + label + ' gerada(s) em <strong>' + projName + '</strong>: ' + data.created.join(', '));
+        const preservedNote = (data.preservedCustom && data.preservedCustom.length) ? ' (regras próprias preservadas)' : '';
+        showSecondBrainToast('✨ ' + label + ' gerada(s) em <strong>' + projName + '</strong>: ' + data.created.join(', ') + preservedNote);
 
         if (window.VAULT) await window.VAULT.init();
         if (currentView === 'project-workspace') {
@@ -495,6 +595,85 @@ async function generateAiBridge(projectName, engineKey) {
     }
 }
 window.generateAiBridge = generateAiBridge;
+
+async function updateSingleAiBridge(projectName, engineKey, displayLabel, hasManualEdits) {
+    const projName = projectName || (currentProjectData ? currentProjectData.name : currentProject);
+    if (!projName) return;
+
+    if (!isLocalEnvironment()) {
+        showOnlineDemoNotice('atualizar arquivos de ponte de IA no disco local');
+        return;
+    }
+
+    if (hasManualEdits) {
+        const ok = await confirmManualBridgeOverwriteIfNeeded(displayLabel || engineKey);
+        if (!ok) return;
+    }
+
+    try {
+        const pathPrefix = getProjectBridgePrefix(projName);
+        const resp = await fetch('/api/projects/' + encodeURIComponent(projName) + '/bridges', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ engine: engineKey, pathPrefix, overwrite: true, preserveCustomTail: true })
+        });
+        const data = await resp.json();
+        if (!resp.ok || data.error) throw new Error(data.error || 'Falha ao atualizar ponte.');
+        if (typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name === projName && data.bridgeHealth) {
+            currentProjectData.bridgeHealth = data.bridgeHealth;
+        }
+        const preservedNote = (data.preservedCustom && data.preservedCustom.length) ? ' (regras próprias preservadas)' : '';
+        showSecondBrainToast('↻ Ponte <strong>' + (displayLabel || engineKey) + '</strong> atualizada em <strong>' + projName + '</strong>' + preservedNote);
+
+        if (window.VAULT) await window.VAULT.init();
+        if (currentView === 'project-workspace') {
+            await openProjectWorkspace(projName, 'overview');
+        }
+    } catch (err) {
+        alert('Erro ao atualizar ponte de IA: ' + err.message);
+    }
+}
+window.updateSingleAiBridge = updateSingleAiBridge;
+
+async function updateActiveAiBridges(projectName, anyManualEdits) {
+    const projName = projectName || (currentProjectData ? currentProjectData.name : currentProject);
+    if (!projName) return;
+
+    if (!isLocalEnvironment()) {
+        showOnlineDemoNotice('atualizar arquivos de ponte de IA no disco local');
+        return;
+    }
+
+    if (anyManualEdits) {
+        const ok = await confirmManualBridgeOverwriteIfNeeded('uma ou mais pontes ativas');
+        if (!ok) return;
+    }
+
+    try {
+        const pathPrefix = getProjectBridgePrefix(projName);
+        const resp = await fetch('/api/projects/' + encodeURIComponent(projName) + '/bridges', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'update-active', pathPrefix, preserveCustomTail: true, onlyOutdatedOrBroken: true })
+        });
+        const data = await resp.json();
+        if (!resp.ok || data.error) throw new Error(data.error || 'Falha ao atualizar pontes ativas.');
+        if (typeof currentProjectData !== 'undefined' && currentProjectData && currentProjectData.name === projName && data.bridgeHealth) {
+            currentProjectData.bridgeHealth = data.bridgeHealth;
+        }
+        const updatedList = (data.created && data.created.length) ? data.created.join(', ') : 'nenhuma pendente';
+        const preservedNote = (data.preservedCustom && data.preservedCustom.length) ? ' (regras próprias preservadas)' : '';
+        showSecondBrainToast('↻ Pontes ativas atualizadas em <strong>' + projName + '</strong>: ' + updatedList + preservedNote);
+
+        if (window.VAULT) await window.VAULT.init();
+        if (currentView === 'project-workspace') {
+            await openProjectWorkspace(projName, 'overview');
+        }
+    } catch (err) {
+        alert('Erro ao atualizar pontes ativas: ' + err.message);
+    }
+}
+window.updateActiveAiBridges = updateActiveAiBridges;
 
 async function deleteAiBridge(projectName, engineKey, displayLabel) {
     const projName = projectName || (currentProjectData ? currentProjectData.name : currentProject);
@@ -7041,7 +7220,9 @@ async function openProjectWorkspace(projectName, defaultTab = 'overview') {
 
     // Busca detalhes completos no backend
     try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(projectName)}/details`);
+        const savedBridgePrefix = getProjectBridgePrefix(projectName);
+        const detailsQuery = savedBridgePrefix ? `?bridgePrefix=${encodeURIComponent(savedBridgePrefix)}` : '';
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectName)}/details${detailsQuery}`);
         if (!res.ok) throw new Error('Não foi possível obter dados do projeto.');
         currentProjectData = await res.json();
 
@@ -8240,6 +8421,11 @@ function renderProjectOverviewTab() {
                                     </span>
                                 </div>
                                 <div class="pw-bridges-actions">
+                                    ${(d.bridgeHealth && d.bridgeHealth.summary && d.bridgeHealth.summary.needsUpdateCount > 0) ? `
+                                    <button type="button" class="btn-gov" onclick="updateActiveAiBridges('${d.name}', ${d.bridgeHealth.summary.anyManualEdits ? 'true' : 'false'})" style="font-size: 10px; padding: 4px 8px; color:#fbbf24; border-color:rgba(251,191,36,0.42); background:rgba(251,191,36,0.12);" title="Atualiza apenas as pontes já ativas neste projeto (preservando seções customizadas finais)">
+                                        ↻ Atualizar ativas (${d.bridgeHealth.summary.needsUpdateCount})
+                                    </button>
+                                    ` : ''}
                                     <button type="button" class="btn-gov" onclick="generateAiBridge('${d.name}', 'universal')" style="font-size: 10px; padding: 4px 8px;" title="Gera arquivos de pontes para todas as IDEs suportadas simultaneamente">
                                         🌐 Todas
                                     </button>
@@ -8255,11 +8441,11 @@ function renderProjectOverviewTab() {
                             <div class="pw-bridges-grid" id="pwBridgesList">
                                 ${renderProjectBridgesChips(d.name)}
                             </div>
-                            <div id="pwBridgePrefixRow" style="display:${(localStorage.getItem('brainBridgePrefix') || '').trim() ? 'flex' : 'none'}; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; padding:8px 10px; background:rgba(15,23,42,0.55); border:1px solid rgba(148,163,184,0.16); border-radius:7px;">
-                                <label for="pwBridgePrefix" style="font-size:10.5px; color: var(--text-secondary);" title="Prefixo dos caminhos escritos dentro das pontes. Vazio = projects/${d.name}/ (dentro do Hub). Para o repositório de código, use por exemplo docs/second-brain/">
+                            <div id="pwBridgePrefixRow" style="display:${getProjectBridgePrefix(d.name) ? 'flex' : 'none'}; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; padding:8px 10px; background:rgba(15,23,42,0.55); border:1px solid rgba(148,163,184,0.16); border-radius:7px;">
+                                <label for="pwBridgePrefix" style="font-size:10.5px; color: var(--text-secondary);" title="Prefixo dos caminhos escritos dentro das pontes deste projeto. Vazio = auto-detectado (./ para repositórios externos vinculados ou projects/${d.name}/ para projetos internos)">
                                     📁 Prefixo dos caminhos nas pontes:
                                 </label>
-                                <input type="text" id="pwBridgePrefix" placeholder="projects/${d.name}/ (padrão)" value="${(localStorage.getItem('brainBridgePrefix') || '').replace(/"/g, '&quot;')}" onchange="localStorage.setItem('brainBridgePrefix', this.value.trim())" style="flex:1; min-width:180px; font-size:11px; padding:5px 8px; background: rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.14); border-radius:6px; color: inherit;">
+                                <input type="text" id="pwBridgePrefix" placeholder="${(d.bridgeHealth && d.bridgeHealth.defaultPrefix) ? d.bridgeHealth.defaultPrefix : (d.isJunction ? './' : 'projects/' + d.name + '/')} (padrão)" value="${getProjectBridgePrefix(d.name).replace(/"/g, '&quot;')}" onchange="onProjectBridgePrefixChange('${d.name}', this.value)" style="flex:1; min-width:180px; font-size:11px; padding:5px 8px; background: rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.14); border-radius:6px; color: inherit;">
                             </div>
                         </div>
                     </div>
