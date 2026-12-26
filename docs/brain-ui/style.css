@@ -21869,3 +21869,257 @@ body::-webkit-scrollbar-thumb:hover {
     background: rgba(239, 68, 68, 0.28);
     color: #ffffff;
 }
+
+/* ── Graph Spotlight Focus Pill (neuron-graph.js) ─────────────── */
+.graph-spotlight-bar {
+    position: absolute;
+    top: 62px;
+    left: 20px;
+    z-index: 18;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: min(640px, calc(100% - 340px));
+    padding: 5px 9px 5px 11px;
+    background: rgba(13, 16, 28, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 999px;
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.18), 0 10px 28px rgba(0, 0, 0, 0.5);
+    color: #e2e8f0;
+    font-size: 12px;
+    line-height: 1;
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.graph-spotlight-bar.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+}
+.graph-spotlight-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 10px #38bdf8;
+    flex-shrink: 0;
+}
+.graph-spotlight-trail {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+}
+.graph-spotlight-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.04);
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all 0.15s ease;
+}
+.graph-spotlight-crumb:hover {
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.35);
+}
+.graph-spotlight-sep {
+    color: rgba(148, 163, 184, 0.5);
+    font-size: 11px;
+    user-select: none;
+    flex-shrink: 0;
+}
+.graph-spotlight-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 210px;
+}
+.graph-spotlight-meta {
+    color: #94a3b8;
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.graph-spotlight-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.graph-spotlight-btn.up {
+    padding: 4px 8px;
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.32);
+    background: rgba(56, 189, 248, 0.1);
+}
+.graph-spotlight-btn:hover {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.58);
+    color: #ffffff;
+}
+.graph-spotlight-btn.clear:hover {
+    background: rgba(248, 113, 113, 0.18);
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+}
+
+/* ── Botão Contextual "Voltar ao Grafo" no Leitor de Documentos ── */
+.btn-back-to-graph {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.18), rgba(99, 102, 241, 0.18));
+    color: #7dd3fc;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.15);
+    transition: all 0.18s ease;
+}
+.btn-back-to-graph:hover {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.32), rgba(99, 102, 241, 0.32));
+    border-color: rgba(125, 211, 252, 0.75);
+    color: #ffffff;
+    transform: translateX(-1px);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.3);
+}
+
+/* ── Card de Atalhos do Grafo Retrátil (? Atalhos) ────────────── */
+.graph-hud-hints.is-enhanced {
+    pointer-events: auto;
+    padding: 9px 13px;
+    gap: 6px;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.graph-hud-hints.is-enhanced.is-collapsed {
+    padding: 0;
+    background: transparent;
+    border-color: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.graph-hints-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 4px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.graph-hints-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: #cbd5e1;
+}
+.graph-hints-collapse-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+}
+.graph-hints-collapse-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.graph-hints-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: rgba(17, 17, 24, 0.82);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: #cbd5e1;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    transition: all 0.18s ease;
+}
+.graph-hints-pill-btn:hover {
+    border-color: rgba(99, 102, 241, 0.6);
+    color: #ffffff;
+    background: rgba(24, 24, 36, 0.94);
+    transform: translateY(-1px);
+}
+.graph-hints-pill-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(99, 102, 241, 0.22);
+    border: 1px solid rgba(129, 140, 248, 0.45);
+    color: #c7d2fe;
+    font-size: 10.5px;
+    font-weight: 700;
+}
+
+@media (max-width: 980px) {
+    .graph-spotlight-bar {
+        top: 106px;
+        left: 14px;
+        max-width: calc(100% - 28px);
+    }
+    .graph-spotlight-meta,
+    .graph-spotlight-crumb.anc-anchor {
+        display: none;
+    }
+}
