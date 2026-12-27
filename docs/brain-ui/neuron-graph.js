@@ -1628,7 +1628,31 @@
             this._step(dt, t);
             if (this._mx !== null && !this._down) this._hover();
             const zp = Math.round(this.defaultDist / this.di * 100); if (zp !== this._lastZp) { this._lastZp = zp; this._notifyCameraChange(); }
+            this._tickEasterEgg(dt, zp);
             this.renderer.render(this.scene, this.camera);
+        }
+
+        // ── Easter Egg isolado (lazy-load apenas no zoom OUT <= 35%) ──
+        _tickEasterEgg(dt, zp) {
+            if (this._spaceBattle) {
+                this._spaceBattle.update(dt, zp);
+                return;
+            }
+            if (zp > 35) { this._eeZoomT = 0; return; }
+            this._eeZoomT = (this._eeZoomT || 0) + dt;
+            if (this._eeZoomT < 1.0) return;
+            if (window.BrainSpaceBattle) {
+                this._spaceBattle = new window.BrainSpaceBattle(this);
+                this._spaceBattle.update(dt, zp);
+                return;
+            }
+            if (BrainGraph._eeLoading || typeof document === 'undefined' || !document.head) return;
+            BrainGraph._eeLoading = true;
+            const sc = document.createElement('script');
+            sc.src = 'easter-eggs/space-battle/space-battle.js';
+            sc.async = true;
+            sc.onerror = () => { BrainGraph._eeLoading = false; };
+            document.head.appendChild(sc);
         }
 
         // ── Hover / tooltip ─────────────────────────
