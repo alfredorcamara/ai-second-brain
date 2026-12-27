@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.7] — 2026-12-26
+
+### 🚀 Isolated 3D Easter Egg — Deep Space Dogfight
+- **100% Isolated Lazy-Loaded Module (`docs/brain-ui/easter-eggs/space-battle/space-battle.js`, `neuron-graph.js`, `scripts/sync-demo.js`)**:
+  - Loaded strictly on demand (0 KB on normal boot, zero external images or `.mp3` assets) only when zooming the 3D Neural Graph all the way out into deep space (**zoom OUT `≤ 35%`**), with zero impact on daily workflows, `scan-vault.js`, or `doctor.js`.
+  - **Procedural 3D Voxel/Block Fleets (Three.js)**: 2 detailed wedge Capital Cruisers (lit side trenches, lateral turbolaser batteries, ventral hangar bay, command bridge, and 7 rear thrusters), 1 acrobatic Saucer Freighter (360° barrel rolls), cross-wing starfighters, twin-panel interceptors, and 1 twin-engine bounty gunship.
+  - **Dynamic & Viewport-Responsive Combat**: real-time 3D frustum bounds adapting to any monitor aspect ratio, **progressive hyperspace reinforcement waves**, **close-camera flybys** with paired chases, **3D voxel explosions** (shockwave + tumbling debris), and **hyperspace warp-out** when zooming back in (`> 45%`).
+  - **Synthesized Web Audio API Soundscape**: **muted by default** with a subtle **`🔇 Sound OFF / 🔊 Sound ON`** toggle pill during the battle, synthesizing blasters, flybys, warp jumps, and 3-layer explosions (sub-bass shockwave, filtered roar, and detonation snap).
+
+---
+
 ## [1.7.6] — 2026-12-26
 
 ### 🔮 3D Neural Graph — Click Spotlight, Hierarchical Label LOD & Clean Architectural Mode

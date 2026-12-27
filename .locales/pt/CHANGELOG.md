@@ -7,6 +7,17 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.7] — 2026-12-26
+
+### 🚀 Easter Egg 3D Isolado — Batalha no Espaço Profundo (Deep Space Dogfight)
+- **Módulo 100% Isolado com Lazy-Load (`docs/brain-ui/easter-eggs/space-battle/space-battle.js`, `neuron-graph.js`, `scripts/sync-demo.js`)**:
+  - Carregado sob demanda (0 KB no boot normal, 0 imagens ou `.mp3` externos) exclusivamente quando o usuário afasta o Grafo Neural 3D para o espaço profundo (**zoom OUT `≤ 35%`**), sem interferir no uso diário nem poluir `scan-vault.js` / `doctor.js`.
+  - **Frotas 3D procedurais em estilo voxel/blocos (Three.js)**: 2 Cruzadores Capitais em cunha detalhados (trincheiras iluminadas, baterias laterais de turbolaser, hangar ventral, ponte de comando e 7 propulsores azuis), 1 Cargueiro Corelliano acrobático (*barrel rolls* 360°), caças de asas em "X", interceptadores de painéis duplos e 1 nave de escolta biturbina.
+  - **Combate Dinâmico & Responsivo**: cálculo ao vivo do frustum 3D para aproveitar toda a largura e altura de qualquer monitor, **ondas progressivas de reforços** entrando pelo hiperespaço, **rasantes próximos à câmera** com perseguições em close-up, **explosões 3D voxel** (onda de choque + destroços) e **salto para o hiperespaço** ao dar zoom de volta (`> 45%`).
+  - **Áudio Sintetizado via Web Audio API**: inicia **mudo por padrão** com pílula discreta **`🔇 Som OFF / 🔊 Som ON`** no topo durante a batalha, sintetizando blasters, rasantes, dobra espacial e explosões em 3 camadas (sub-grave, bola de fogo e estalo inicial).
+
+---
+
 ## [1.7.6] — 2026-12-26
 
 ### 🔮 Grafo Neural 3D — Modo Spotlight, LOD Hierárquico de Rótulos & Modo Arquitetural Nítido
