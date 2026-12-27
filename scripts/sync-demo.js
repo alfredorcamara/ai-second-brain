@@ -80,6 +80,12 @@ function syncDemo() {
         }
     }
 
+    const easterEggsSrc = path.join(COCKPIT_DIR, 'easter-eggs');
+    const demoEasterEggsDest = path.join(siteDemoDir, 'easter-eggs');
+    if (fs.existsSync(easterEggsSrc)) {
+        copyDir(easterEggsSrc, demoEasterEggsDest);
+    }
+
     const diagramsSrc = path.join(COCKPIT_DIR, 'assets', 'diagrams');
     const demoDiagramsDest = path.join(siteDemoDir, 'assets', 'diagrams');
     const siteDiagramsDest = path.resolve(siteDemoDir, '..', 'assets', 'diagrams');
