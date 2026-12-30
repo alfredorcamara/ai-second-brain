@@ -29,6 +29,8 @@ const aiPricing = require('./scripts/ai-pricing');
 const bridgeTemplates = require('./scripts/bridge-templates');
 const brainMcp = require('./scripts/brain-mcp');
 const { healProjectFileEvent, healAllProjects } = require('./scripts/project-healer');
+const { shouldIgnoreDirectory, shouldIgnoreFile, shouldIgnoreWatchPath } = require('./scripts/fs-ignore');
+const projectLinker = require('./scripts/project-linker');
 
 
 // ─── Hardened USD -> BRL Exchange Rate Fetcher (Zero SSRF, Zero Redirects, Strict Allowlist) ───
@@ -222,6 +224,7 @@ function broadcastEvent(type, data) {
 let debounceTimer = null;
 let telemetryWatchTimer = null;
 let quarantineWatchTimer = null;
+let autoAdoptWatchTimer = null;
 let watcherActive = false;
 let suppressWatcherUntil = 0;
 let isHealingWatcher = false;
@@ -251,7 +254,41 @@ function setupWatcher() {
             if (norm.startsWith('.brain-telemetry/')) return;
 
             if (isHealingWatcher || Date.now() < suppressWatcherUntil) return;
-            if (norm.includes('node_modules') || norm.includes('.git') || norm.includes('/target/') || norm.includes('.__heal_') || norm.startsWith('docs/brain-ui/') || norm.startsWith('.locales/') || norm.includes('/.locales/')) return;
+
+            // Se uma pasta física nova foi colada/clonada dentro de `projects/<nome>/` (mesmo que só contenha código-fonte
+            // sem `.md` ainda), agenda verificação com janela de estabilização de 2.5s (0 I/O durante a cópia/clone)
+            if (norm.startsWith('projects/')) {
+                const watchedProjName = norm.split('/')[1];
+                if (watchedProjName && !watchedProjName.startsWith('.') && watchedProjName.toLowerCase() !== 'readme.md') {
+                    clearTimeout(autoAdoptWatchTimer);
+                    autoAdoptWatchTimer = setTimeout(() => {
+                        if (isHealingWatcher || Date.now() < suppressWatcherUntil) return;
+                        isHealingWatcher = true;
+                        try {
+                            const adopted = projectLinker.autoAdoptUnlinkedProjects(ROOT_DIR);
+                            if (adopted.length > 0) {
+                                suppressWatcherUntil = Date.now() + 800;
+                                adopted.forEach((ap) => {
+                                    console.log(i18nCli.tr(
+                                        `🔗 [Auto-Onboard] Projeto existente adotado automaticamente em projects/${ap.projectName}/`,
+                                        `🔗 [Auto-Onboard] Existing project automatically onboarded in projects/${ap.projectName}/`
+                                    ));
+                                });
+                                broadcastEvent('vault-updated', {
+                                    type: 'auto-onboard',
+                                    projects: adopted.map(a => a.projectName),
+                                    time: Date.now()
+                                });
+                            }
+                        } catch (_) {
+                        } finally {
+                            isHealingWatcher = false;
+                        }
+                    }, 2500);
+                }
+            }
+
+            if (shouldIgnoreWatchPath(norm)) return;
 
             if (norm.endsWith('brain.config.json')) {
                 clearTimeout(debounceTimer);
@@ -1132,107 +1169,22 @@ Thumbs.db
         return;
     }
 
-    // API: Vincular Repositório Existente (Brownfield)
+    // API: Vincular Repositório Existente (Brownfield — Fonte Única via scripts/project-linker.js)
     if (pathname === '/api/projects/link' && req.method === 'POST') {
         try {
             const body = await readJsonBody(req);
-            const rawName = (body.name || '').trim();
-            let targetPathRaw = (body.targetPath || '').trim();
-            targetPathRaw = targetPathRaw.replace(/^["']|["']$/g, '');
+            const result = projectLinker.linkExternalProject({
+                name: body.name,
+                targetPath: body.targetPath,
+                rootDir: ROOT_DIR,
+                tools: body.tools
+            });
 
-            if (!rawName || !targetPathRaw) {
-                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'Nome e caminho da pasta são obrigatórios.' }));
+            if (!result.ok) {
+                res.writeHead(result.statusCode || 400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: result.error }));
                 return;
             }
-
-            const targetAbsolutePath = path.resolve(targetPathRaw);
-            if (!fs.existsSync(targetAbsolutePath) || !fs.statSync(targetAbsolutePath).isDirectory()) {
-                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'O caminho de origem não existe ou não é uma pasta válida.' }));
-                return;
-            }
-
-            const safeName = rawName.replace(/[^a-zA-Z0-9_\-]/g, '-');
-            const projectsDir = path.join(ROOT_DIR, 'projects');
-            const destLinkPath = path.join(projectsDir, safeName);
-
-            try {
-                if (fs.existsSync(destLinkPath) || fs.lstatSync(destLinkPath)) {
-                    res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
-                    res.end(JSON.stringify({ error: `Já existe um projeto ou vínculo com o nome '${safeName}'.` }));
-                    return;
-                }
-            } catch (e) { }
-
-            // Cria junção NTFS (Windows) ou symlink dir (Linux/Mac)
-            const isWindows = process.platform === 'win32';
-            fs.symlinkSync(targetAbsolutePath, destLinkPath, isWindows ? 'junction' : 'dir');
-
-            // Inicializa PROJECT.md e CURRENT_STATE.md se não existirem
-            const projectMdPath = path.join(destLinkPath, 'PROJECT.md');
-            const currentStateMdPath = path.join(destLinkPath, 'CURRENT_STATE.md');
-            const today = usageLedger.formatDateKeyInTz(new Date());
-
-            if (!fs.existsSync(projectMdPath)) {
-                const starterProjectMd = i18nCli.tr(`# ${safeName}
-
-## Visão Geral
-Projeto externo vinculado ao AI Second Brain.
-
-## Informações Gerais
-- **Tipo**: Brownfield / Repositório Externo
-- **Localização Original**: \`${targetAbsolutePath}\`
-- **Status**: 🟢 Ativo / Vinculado
-- **Data de Vinculação**: ${today}
-
-## Links & Documentação
-- Estado Atual: [CURRENT_STATE.md](CURRENT_STATE.md)
-`, `# ${safeName}
-
-## Overview
-External repository linked to AI Second Brain.
-
-## General Information
-- **Type**: Brownfield / External Repository
-- **Original Location**: \`${targetAbsolutePath}\`
-- **Status**: 🟢 Active / Linked
-- **Linked Date**: ${today}
-
-## Links & Documentation
-- Current State: [CURRENT_STATE.md](CURRENT_STATE.md)
-`);
-                fs.writeFileSync(projectMdPath, starterProjectMd, 'utf-8');
-            }
-
-            if (!fs.existsSync(currentStateMdPath)) {
-                const starterCurrentStateMd = i18nCli.tr(`# ${safeName} — Estado Atual
-
-> Última atualização: ${today}
-
-## Status: 🟢 Ativo / Vinculado ao AI Second Brain
-- Repositório conectado e pronto para desenvolvimento com IA.
-`, `# ${safeName} — Current State
-
-> Last updated: ${today}
-
-## Status: 🟢 Active / Linked to AI Second Brain
-- Repository connected and ready for AI development.
-`);
-                fs.writeFileSync(currentStateMdPath, starterCurrentStateMd, 'utf-8');
-            }
-
-            // Cria a ponte da IDE ativa com prefixo './' caso ainda não exista (nunca sobrescreve existente)
-            try {
-                const { writeBridges: writeLinkedBridges } = require('./scripts/bridge-templates');
-                writeLinkedBridges({
-                    projectDir: destLinkPath,
-                    projectName: safeName,
-                    rootDir: ROOT_DIR,
-                    pathPrefix: './',
-                    overwrite: false
-                });
-            } catch (_) { }
 
             // Atualiza snapshot do Vault
             delete require.cache[require.resolve('./scripts/scan-vault')];
@@ -1241,14 +1193,18 @@ External repository linked to AI Second Brain.
             updateSnapshotIfConfigured(vault);
 
             // Dispara evento SSE
-            broadcastEvent('vault-updated', { project: safeName, type: 'link-project', time: Date.now() });
+            broadcastEvent('vault-updated', { project: result.safeName, type: 'link-project', time: Date.now() });
 
             res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({
                 success: true,
-                name: safeName,
-                path: `projects/${safeName}/PROJECT.md`,
-                message: `Repositório '${safeName}' vinculado com sucesso!`
+                name: result.safeName,
+                path: `projects/${result.safeName}/PROJECT.md`,
+                bootstrap: result.bootstrap,
+                message: i18nCli.tr(
+                    `Repositório '${result.safeName}' vinculado com sucesso!`,
+                    `Repository '${result.safeName}' linked successfully!`
+                )
             }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1451,10 +1407,12 @@ External repository linked to AI Second Brain.
                     if (depth > 4) return;
                     const items = fs.readdirSync(dir, { withFileTypes: true });
                     for (const item of items) {
-                        if ((item.name.startsWith('.') && !ALLOWED_DOT_ENTRIES.has(item.name)) || item.name === 'node_modules' || item.name === 'bin' || item.name === 'obj') continue;
+                        if (item.name.startsWith('.') && !ALLOWED_DOT_ENTRIES.has(item.name)) continue;
+                        const itemFull = path.join(dir, item.name);
                         if (item.isDirectory()) {
-                            countFiles(path.join(dir, item.name), depth + 1);
-                        } else {
+                            if (shouldIgnoreDirectory(itemFull, { rootDir: ROOT_DIR, projectRoot: projectDir, ignoreBackups: true })) continue;
+                            countFiles(itemFull, depth + 1);
+                        } else if (!shouldIgnoreFile(itemFull, { rootDir: ROOT_DIR, projectRoot: projectDir })) {
                             totalProjectFiles++;
                         }
                     }
@@ -1690,10 +1648,11 @@ External repository linked to AI Second Brain.
                     const full = path.join(dir, item.name);
                     const rel = relBase ? `${relBase}/${item.name}` : item.name;
                     if (item.isDirectory()) {
-                        if (item.name !== 'node_modules' && item.name !== '.git' && item.name !== 'bin' && item.name !== 'obj' && item.name !== 'BACKUPS' && item.name !== '.archive' && item.name !== '.trash') {
+                        if (item.name.startsWith('.') && item.name.toLowerCase() !== '.github') continue;
+                        if (!shouldIgnoreDirectory(full, { rootDir: ROOT_DIR, projectRoot: projectDir, ignoreBackups: true })) {
                             collectFiles(full, rel);
                         }
-                    } else if (item.name.endsWith('.md') || item.name.endsWith('.json')) {
+                    } else if ((item.name.endsWith('.md') || item.name.endsWith('.json')) && !shouldIgnoreFile(full, { rootDir: ROOT_DIR, projectRoot: projectDir })) {
                         try {
                             backupData.files[rel] = fs.readFileSync(full, 'utf-8');
                         } catch (e) { }
@@ -1814,6 +1773,9 @@ External repository linked to AI Second Brain.
     if (pathname === '/api/vault') {
         try {
             if (!cachedVaultJson) {
+                try {
+                    projectLinker.autoAdoptUnlinkedProjects(ROOT_DIR);
+                } catch (_) {}
                 delete require.cache[require.resolve('./scripts/scan-vault')];
                 const { scanVault } = require('./scripts/scan-vault');
                 const vault = scanVault(ROOT_DIR);
@@ -4119,6 +4081,22 @@ function startServer(port, maxAttempts = 10) {
                 '   ⭐ Star on GitHub: https://github.com/alfredorcamara/ai-second-brain'
             ));
             console.log('═══════════════════════════════════════════════════════════\n');
+            // Auto-onboarding unificado (SSOT) para projetos existentes colados/clonados direto em projects/<nome>/
+            try {
+                const startupAdopted = projectLinker.autoAdoptUnlinkedProjects(ROOT_DIR);
+                if (startupAdopted.length > 0) {
+                    console.log(i18nCli.tr(
+                        `🔗 [Auto-Onboard] ${startupAdopted.length} projeto(s) existente(s) adotado(s) automaticamente em projects/:`,
+                        `🔗 [Auto-Onboard] ${startupAdopted.length} existing project(s) automatically onboarded in projects/:`
+                    ));
+                    startupAdopted.forEach((ap) => {
+                        const items = [...(ap.createdFiles || []), ...(ap.createdBridges || [])].join(', ');
+                        console.log(`   • projects/${ap.projectName}${items ? ` (+ ${items})` : ''}`);
+                    });
+                    console.log('');
+                }
+            } catch (_) {}
+
             // Auto-cura inicial dos contratos de projetos no boot do servidor
             try {
                 const startupHeal = healAllProjects(ROOT_DIR);

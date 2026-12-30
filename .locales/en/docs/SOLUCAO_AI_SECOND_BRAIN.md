@@ -56,3 +56,12 @@ The **Research Lab** synthesizes deep domain knowledge contextualized with your 
 2. **Governed Execution**: Code changes guided by `.agents/rules/` and `ARCHITECTURE.md`.
 3. **Validation**: Automated verification via `npm run doctor`.
 4. **Pre-Close Gate**: Session capture into `MEMORY/sessions/` and roadmap synchronization.
+
+---
+
+## 6. Unified Brownfield Onboarding (SSOT) & Multi-Stack Dependency Shielding
+
+For existing corporate and legacy repositories across any tech stack or framework version, AI Second Brain provides two deterministic engines:
+
+- **Unified Linking & Auto-Onboarding Engine (`scripts/project-linker.js`)**: shares one single code path across the Cockpit UI (`Link Existing Project`), CLI (`npm run project:link`), and **automatic onboarding** of repositories copied or `git clone`d directly into `projects/<name>/` (provisioning missing contracts, `DECISIONS/`, `MEMORY/sessions/`, and the `./` AI bridge while respecting active Git locks and custom contract subfolders such as `docs/second-brain/`).
+- **Smart Multi-Stack Filter (`scripts/fs-ignore.js` & `.brainignore`)**: shared across `doctor.js`, the 3D Graph (`scan-vault.js`), `Ctrl+K` search, MCP, `/backup`, and `ADR_STACK_DRIFT` (including `.NET Framework` `packages.config` support), distinguishing third-party NuGet `packages/` from authored Monorepo modules (`packages/web-ui`), alongside Python (`venv`/`.venv`/`__pypackages__`), Java/Rust (`target`), PHP/Go (`vendor`), iOS (`Pods`), Elixir (`deps`), Unity (`Library`), C++/CMake/Bazel, and optional `.brainignore`.

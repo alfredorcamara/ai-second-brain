@@ -177,9 +177,20 @@ Se o novo projeto for utilizar qualquer forma de inteligência:
 
 ## 3. Cenário B: Integração de um Projeto JÁ EXISTENTE (Brownfield)
 
-Se você já possui um projeto com repositório próprio, código em produção e anos de desenvolvimento (como uma API legado, um app existente ou qualquer outro sistema da sua empresa), **você não precisa reescrever o código nem mover a pasta física do repositório**. 
+Se você já possui um projeto com repositório próprio, código em produção e anos de desenvolvimento (como uma API legado, um Console App `.NET Framework`, um monorepo ou qualquer sistema da sua empresa), **você não precisa reescrever o código nem mover a pasta física do repositório**. 
 
 O objetivo do Segundo Cérebro é ser a **memória e inteligência governante** desse projeto.
+
+### Três Formas Unificadas de Conectar um Projeto Existente (`scripts/project-linker.js` — SSOT):
+Todas as formas abaixo executam exatamente o **mesmo motor canônico** (`bootstrapExistingProject`), criando automaticamente os contratos ausentes (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`), as pastas `DECISIONS/` e `MEMORY/sessions/` e a ponte de IA com prefixo `./` — **sem nunca sobrescrever arquivos existentes**:
+1. **Pelo Cockpit Web (Recomendado):** Clique em **`✨ Conectar Novo Projeto`** → **`Vincular Projeto Existente`** e cole o caminho da pasta.
+2. **Pelo Terminal (CLI):** Execute `npm run project:link <nome> "C:\Caminho\Do\Projeto"`.
+3. **Auto-Onboarding Direto em `projects/<nome>/`:** Caso você copie, mova ou faça `git clone` de um repositório diretamente dentro de `projects/<nome>/`, o AI Second Brain detecta automaticamente (no boot, no watcher em tempo real com estabilização de `2.5s` ou no `npm run doctor`) e inicializa toda a governança sem precisar passar pela tela!
+
+> 🛡️ **Blindagem Multi-Stack Automática & `.brainignore` (`scripts/fs-ignore.js`):**  
+> Ao conectar projetos de qualquer tecnologia ou geração, o AI Second Brain **ignora automaticamente** pastas de dependências de terceiros, ambientes virtuais e caches — incluindo `packages/` do NuGet (`.NET Framework` com `packages.config` e caches NuGet V3 do `.NET Core / .NET 5+`), `node_modules`, `venv` / `.venv` / `__pypackages__` (preservando pastas `env/` de configuração), `target` (Java/Rust), `vendor` (PHP/Go/Ruby), `Pods` (iOS), `deps` (Elixir), `Library` (Unity) e `bazel-*` — **sem esconder pacotes autorais de Monorepos** (`packages/web-ui`, `packages/Core.Api`).  
+> • Arquivos `.md` pré-existentes do código legado fora da governança nunca sofrem edição automática pelo `project-healer.js` e aparecem apenas como `⚠️ AVISO` no `npm run doctor` (use `npm run doctor -- --strict` se quiser reprová-los).  
+> • Se desejar ocultar alguma pasta específica do Segundo Cérebro sem mexer no `.gitignore` da equipe, crie um arquivo opcional **`.brainignore`** na raiz do projeto.
 
 ### Fluxo de Adoção para Projetos Existentes:
 

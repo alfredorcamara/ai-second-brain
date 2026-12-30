@@ -149,8 +149,8 @@ AI_SECOND_BRAIN/
 │   ├── architecture/            ← Architectural patterns and industry best practices
 │   └── security/                ← OWASP, sanitization, and AI security
 │
-├── projects/                    ← Your real-world projects (APIs, SaaS, Mobile, Games)
-│   └── <your-project>/          ← Each project with its own living contracts
+├── projects/                    ← Your real-world projects (Greenfield, linked, or cloned directly here)
+│   └── <your-project>/          ← Living contracts, multi-stack dependency filter, and optional .brainignore
 │       ├── PROJECT.md           ← Vision and official stack
 │       ├── ARCHITECTURE.md      ← Technical design and decisions
 │       ├── CURRENT_STATE.md     ← Active roadmap and progress
@@ -174,9 +174,9 @@ AI_SECOND_BRAIN/
 | `npm start` *(or `start-brain.bat` / `sh start-brain.sh`)* | **Fastest way:** Syncs vault, starts server, and opens Cockpit in browser (Windows, macOS & Linux) |
 | `node server.js --en` *(or `--pt`)* | Starts server directly forcing the selected language (English / Portuguese) |
 | `npm run project:new <name>` | Creates a new AI-assisted project with governance contracts |
-| `npm run project:link <name> <path>` | Links an existing Git repository via NTFS junction (Windows) or symlink (macOS/Linux) without file duplication |
-| `npm run doctor` *(or `npm run check`)* | Runs integrity linter: validates Markdown links, project contracts, MCP/ACP integrity, and **100% of JS scripts syntax** |
-| `npm test` | Runs all automated test suites + MCP/ACP self-tests |
+| `npm run project:link <name> <path>` | Links an existing repository via NTFS junction (Windows) or symlink (macOS/Linux) without file duplication *(projects pasted/cloned directly into `projects/<name>/` are also auto-onboarded by the same SSOT engine)* |
+| `npm run doctor` *(or `npm run check`)* | Runs multi-stack integrity linter: ignores third-party packages (NuGet, `venv`, `vendor`, `Pods`, `target`), validates CommonMark links, contracts (root or custom subfolder), MCP/ACP, and **100% of JS scripts** *(pass `-- --strict` to also fail on legacy non-governance `.md`)* |
+| `npm test` | Runs all **15 automated test suites** (proactive governance, Zero-Trust security, multi-stack filter & auto-onboarding, bilingual BM25, MCP/ACP, self-healer, and FinOps) |
 | `npm run version:sync` | Automatically synchronizes `package.json` version across HTML UI, apps, and dictionaries |
 | `npm run scan` | Forces vault re-scan and updates static snapshot for offline viewing |
 | `npm run sync:demo` | Synchronizes Cockpit visual assets and curated vault directly to public demo repository |

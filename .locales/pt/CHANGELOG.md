@@ -7,6 +7,25 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.9] — 2026-12-30
+
+### 🛡️ Blindagem Universal Multi-Stack de Dependências, Parser CommonMark Linear & Motor Unificado de Onboarding Brownfield (SSOT)
+- **Filtro Universal Multi-Stack de Dependências, Build & Cache (`scripts/fs-ignore.js`)**:
+  - Fonte única compartilhada pelos 7 subsistemas do framework (`doctor.js`, `scan-vault.js`, `project-healer.js`, `brain-mcp.js`, `server.js` [`/backup`, `countFiles` e `fs.watch` `O(1)` sem I/O de disco] e `governance-advanced.js`), eliminando falsos positivos de links em pacotes de terceiros, nós intrusos no Grafo Neural 3D e na busca `Ctrl+K`, poluição em dossiês de backup e desperdício de slots de leitura no MCP.
+  - **Trava Dupla para NuGet vs. Monorepos (`packages/`)**: detecta automaticamente todas as gerações de pacotes NuGet no **.NET** — `.NET Framework` clássico (`packages/<Id>.<SemVer>/` com ou sem `.nupkg`, na raiz ou em subpastas de Solution, inclusive pacotes MSBuild-only com `build/`), `-ExcludeVersion` e cache hierárquico NuGet V3 do `.NET Core / .NET 5–10` (`packages/<id>/<semver>/`) — enquanto preserva **100%** dos pacotes autorais de Monorepos (`packages/web-ui`, `packages/Core.Api` com `package.json`, `*.csproj`, `pyproject.toml`, `go.mod`, `Cargo.toml` ou `src/`).
+  - **Cobertura Multi-Stack & `.brainignore` Explícito**: cobre Python (`venv`, `.venv`, `__pypackages__` e `env/` somente quando possuir `pyvenv.cfg` / `Scripts/activate`, preservando pastas `env/` de configuração), Java/Rust/Android (`target`, `.gradle`, `.mvn`, `.m2`), PHP/Go/Ruby (`vendor`, `.bundle`), iOS/macOS (`Pods`, `Carthage`, `DerivedData`, `.swiftpm`), Dart/Flutter/Elixir (`.dart_tool`, `_build`, `deps/` com `mix.exs`), Game Engines (`PackageCache`, `Library`/`Temp` apenas em projetos Unity com `Assets` + `ProjectSettings`, `Intermediate`/`Saved` com `*.uproject`), C/C++/CMake/Bazel/Zig/Haskell (`CMakeFiles`, `cmake-build-*`, `bazel-*`, `zig-cache`, `dist-newstyle`) e DevOps (`.terraform`, `.serverless`). Suporta arquivo opcional `.brainignore` na raiz do projeto sem usar `.gitignore` (preservando notas locais privadas de IA do desenvolvedor e blindando sempre os contratos obrigatórios).
+  - **Governança Proativa em `.NET Framework` (`scripts/governance-advanced.js`)**: o detector determinístico `ADR_STACK_DRIFT` agora inspeciona também manifestos clássicos **`packages.config`** (`<package id="..." />`) além de `<PackageReference>` em `.csproj`.
+- **Motor Unificado Brownfield SSOT & Auto-Onboarding Direto em `projects/<nome>/` (`scripts/project-linker.js`)**:
+  - Unifica sem nenhuma linha de código clonada a tela de vinculação do Cockpit (`POST /api/projects/link`), o CLI (`npm run project:link`) e a **auto-adoção automática** quando um desenvolvedor copia, move ou faz `git clone` de um projeto existente diretamente dentro de `projects/<nome>/` (sem `isSymbolicLink()`).
+  - Inicializa de forma idempotente e não-destrutiva (`bootstrapExistingProject`) os contratos ausentes (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`), `DECISIONS/`, `MEMORY/sessions/` e a ponte de IA (`./`), com travas contra operações Git em andamento (`.git/*.lock`), janela de estabilização de `2.5s` no `fs.watch`, suporte a Linux/WSL sem watcher recursivo (`GET /api/vault`), reconhecimento de contratos em subpasta customizada (`docs/second-brain/`) também no `doctor.js`, preservação do prefixo `./` em `updateActiveBridges` e zero recriação de pontes excluídas intencionalmente pelo desenvolvedor (`🗑️ Limpar Todas`).
+- **Parser CommonMark Linear & Isolamento de Markdown Legado (`scripts/markdown-links.js`, `doctor.js`, `project-healer.js`)**:
+  - Novo scanner linear linha a linha (0ms, imune a ReDoS) que elimina falsos matches multilinhas, preserva exemplos inteiros em código inline (`` `[exemplo](./caminho.md)` ``), valida links clicáveis com crase no rótulo (`` [`ARQUIVO.md`](./caminho.md) ``), suporta badges clicáveis aninhados `[![Badge](./img.svg)](./doc.md)`, parênteses balanceados (`guia-(v2).md`), `<...>`, títulos `"..."`, decodificação de `%20` e protocolos externos (`vscode://`, `cursor://`, `tel:`, `data:`).
+  - Em repositórios de código existentes, arquivos `.md` pré-existentes fora do escopo de governança nunca sofrem edição automática pelo `project-healer.js` e reportam links antigos quebrados como `⚠️ AVISO [REPO_MARKDOWN_BROKEN_LINK]` por padrão (ou erro bloqueante com `npm run doctor -- --strict`).
+- **15 Suítes Automatizadas (`scripts/test-multistack-and-onboarding.js`)**:
+  - Nova suíte de ponta a ponta integrada ao `npm test` (`15/15` verificações aprovadas no pipeline multiplataforma Ubuntu, macOS e Windows).
+
+---
+
 ## [1.7.8] — 2026-12-30
 
 ### 🐧🍎🪟 Inicializador POSIX Multiplataforma (`start-brain.sh`) & CI Automatizado nos 3 Sistemas Operacionais
@@ -538,7 +557,7 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
   - Frontmatter dos arquivos Markdown gerados passa a persistir com fidelidade o provedor e modelo reais utilizados (`model: "gemini-3.8-flash"`, `provider: "Google Gemini"`).
 - **Invalidação de Cache de Módulos no Servidor Node.js**:
   - Invalidação dinâmica de `require.cache` nas rotas do Research Lab em `server.js` para garantir que alterações no `.env` e scripts de inferência tenham efeito imediato sem necessidade de reinício manual.
-- **Paridade Estrita**: 100% de sincronismo e paridade visual e funcional entre o Cockpit local ([`docs/brain-ui/app.js`](docs/brain-ui/app.js)) e o modo online ([`docs/brain-ui/demo/app.js`](docs/brain-ui/demo/app.js)).
+- **Paridade Estrita**: 100% de sincronismo e paridade visual e funcional entre o Cockpit local ([`docs/brain-ui/app.js`](docs/brain-ui/app.js)) e o modo online (`docs/brain-ui/demo/app.js`).
 
 ---
 

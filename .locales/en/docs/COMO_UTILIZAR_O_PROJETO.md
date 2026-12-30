@@ -177,9 +177,20 @@ If the new project uses AI:
 
 ## 3. Scenario B: Integrating an ALREADY EXISTING Project (Brownfield)
 
-If you already maintain an active codebase with existing git history and production deployment, **you do not need to rewrite your code or move your physical repository folder**.
+If you already maintain an active codebase with existing git history and production deployment (such as a legacy API, a classic `.NET Framework` Console App, a monorepo, or any corporate repository), **you do not need to rewrite your code or move your physical repository folder**.
 
 The Second Brain acts as the **governing memory and intelligence layer** for that project.
+
+### Three Unified Ways to Connect an Existing Project (`scripts/project-linker.js` — SSOT):
+All three entry points execute the exact **same canonical engine** (`bootstrapExistingProject`), automatically provisioning any missing contracts (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`), `DECISIONS/`, `MEMORY/sessions/`, and the `./` AI bridge — **never overwriting pre-existing files**:
+1. **Via Web Cockpit (Recommended):** Click **`✨ Connect New Project`** → **`Link Existing Project`** and paste the folder path.
+2. **Via Terminal (CLI):** Run `npm run project:link <name> "/path/to/project"`.
+3. **Automatic Direct Onboarding in `projects/<name>/`:** If you copy, move, or `git clone` an existing repository directly inside `projects/<name>/`, AI Second Brain automatically detects it (on boot, via live file watcher after a `2.5s` stabilization window, or on `npm run doctor`) and initializes full governance automatically!
+
+> 🛡️ **Automatic Multi-Stack Dependency Shielding & `.brainignore` (`scripts/fs-ignore.js`):**  
+> Across any tech stack or framework version, AI Second Brain **automatically ignores** third-party dependency folders, virtual environments, and build caches — including NuGet `packages/` (classic `.NET Framework` `packages.config` as well as `.NET Core / .NET 5+` NuGet V3 caches), `node_modules`, `venv` / `.venv` / `__pypackages__` (while keeping authored `env/` config folders), `target` (Java/Rust), `vendor` (PHP/Go/Ruby), `Pods` (iOS), `deps` (Elixir), `Library` (Unity), and `bazel-*` — **while preserving 100% of authored Monorepo packages** (`packages/web-ui`, `packages/Core.Api`).  
+> • Pre-existing legacy `.md` files outside governance scope are never auto-edited by `project-healer.js` and surface only as `⚠️ WARNING` in `npm run doctor` (pass `npm run doctor -- --strict` to treat them as blocking errors).  
+> • To hide specific legacy folders from the Second Brain without touching your team's `.gitignore`, add an optional **`.brainignore`** file at the project root.
 
 ### Brownfield Adoption Flow:
 

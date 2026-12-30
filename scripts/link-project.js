@@ -1,17 +1,20 @@
 /**
  * AI SECOND BRAIN — CLI de Vinculação de Repositórios Existentes (Brownfield)
- * 
+ *
  * Uso:
  *   node scripts/link-project.js <nome-do-projeto> <caminho-absoluto-da-pasta>
  *   npm run project:link <nome-do-projeto> <caminho-absoluto-da-pasta>
+ *
+ * Arquitetura SSOT: Delega 100% da vinculação e inicialização de contratos/pontes
+ * para `scripts/project-linker.js` (o mesmo motor usado pela tela do Cockpit e pelo Auto-Onboarding).
  */
 
 const fs = require('fs');
 const path = require('path');
 const { tr } = require('./i18n-cli');
+const { linkExternalProject } = require('./project-linker');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const PROJECTS_DIR = path.join(ROOT_DIR, 'projects');
 
 // 1. Leitura de Argumentos (ignorando flags de idioma)
 const args = process.argv.slice(2).filter(a => !a.startsWith('--lang') && a !== '--en' && a !== '--pt');
@@ -40,165 +43,49 @@ if (!projectName || !targetPathRaw || projectName === '--help' || projectName ==
     process.exit(projectName && targetPathRaw ? 0 : 1);
 }
 
-// 2. Validação do Caminho Alvo
-const targetAbsolutePath = path.resolve(targetPathRaw);
+const previewTarget = path.resolve(String(targetPathRaw).trim().replace(/^["']|["']$/g, ''));
+const previewSafeName = projectName.trim().replace(/[^a-zA-Z0-9_\-]/g, '-');
+const previewDest = path.join(ROOT_DIR, 'projects', previewSafeName);
 
-if (!fs.existsSync(targetAbsolutePath)) {
-    console.error(tr(
-        `\n❌ Erro: O diretório de destino não existe no disco:`,
-        `\n❌ Error: Target directory does not exist on disk:`
-    ));
-    console.error(`   ${targetAbsolutePath}\n`);
-    process.exit(1);
-}
-
-if (!fs.statSync(targetAbsolutePath).isDirectory()) {
-    console.error(tr(
-        `\n❌ Erro: O caminho informado não é um diretório:`,
-        `\n❌ Error: The provided path is not a directory:`
-    ));
-    console.error(`   ${targetAbsolutePath}\n`);
-    process.exit(1);
-}
-
-// 3. Sanitização do Nome do Link
-const safeName = projectName.trim().replace(/[^a-zA-Z0-9_\-]/g, '-');
-const destLinkPath = path.join(PROJECTS_DIR, safeName);
-
-if (fs.existsSync(destLinkPath)) {
-    console.error(tr(
-        `\n❌ Erro: Já existe um projeto ou link com o nome '${safeName}' em:`,
-        `\n❌ Error: A project or link named '${safeName}' already exists at:`
-    ));
-    console.error(`   ${destLinkPath}\n`);
-    process.exit(1);
-}
-
-// 4. Criação do Link Simbólico / Junção NTFS
 console.log(tr(
-    `\n🔗 Vinculando repositório externo '${safeName}'...`,
-    `\n🔗 Linking external repository '${safeName}'...`
+    `\n🔗 Vinculando repositório externo '${previewSafeName}'...`,
+    `\n🔗 Linking external repository '${previewSafeName}'...`
 ));
-console.log(tr(`   Origem:  ${targetAbsolutePath}`, `   Source:  ${targetAbsolutePath}`));
-console.log(tr(`   Destino: ${destLinkPath}`, `   Target:  ${destLinkPath}`));
+console.log(tr(`   Origem:  ${previewTarget}`, `   Source:  ${previewTarget}`));
+console.log(tr(`   Destino: ${previewDest}`, `   Target:  ${previewDest}`));
 
-try {
-    const isWindows = process.platform === 'win32';
-    // No Windows, junção NTFS ('junction') não requer privilégios de Administrador
-    fs.symlinkSync(targetAbsolutePath, destLinkPath, isWindows ? 'junction' : 'dir');
-    console.log(tr('✅ Junção criada com sucesso!', '✅ Symlink/Junction created successfully!'));
-} catch (err) {
-    console.error(tr(`\n❌ Falha ao criar link simbólico:`, `\n❌ Failed to create symlink:`), err.message);
+const result = linkExternalProject({
+    name: projectName,
+    targetPath: targetPathRaw,
+    rootDir: ROOT_DIR
+});
+
+if (!result.ok) {
+    console.error(`\n❌ ${result.error}`);
+    if (result.targetAbsolutePath && result.code === 'INVALID_TARGET_DIR') {
+        console.error(`   ${result.targetAbsolutePath}\n`);
+    } else if (result.destLinkPath && result.code === 'ALREADY_EXISTS') {
+        console.error(`   ${result.destLinkPath}\n`);
+    } else {
+        console.error('');
+    }
     process.exit(1);
 }
 
-// 5. Verificação dos Contratos do Segundo Cérebro no Projeto Alvo
-const projectMdPath = path.join(destLinkPath, 'PROJECT.md');
-const currentStateMdPath = path.join(destLinkPath, 'CURRENT_STATE.md');
+console.log(tr('✅ Junção criada com sucesso!', '✅ Symlink/Junction created successfully!'));
 
-const hasProjectMd = fs.existsSync(projectMdPath);
-const hasCurrentStateMd = fs.existsSync(currentStateMdPath);
-
-if (!hasProjectMd || !hasCurrentStateMd) {
+const b = result.bootstrap;
+if (b && (b.createdFiles.length > 0 || b.createdDirs.length > 0 || b.createdBridges.length > 0)) {
     console.log(tr(
-        '\n📝 Inicializando metadados de governança na raiz do repositório...',
-        '\n📝 Initializing governance metadata in repository root...'
+        '\n📝 Metadados de governança inicializados na raiz do repositório:',
+        '\n📝 Governance metadata initialized in repository root:'
     ));
-    const _now = new Date();
-    const today = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`;
-
-    if (!hasProjectMd) {
-        const starterProjectMd = tr(`# ${safeName}
-
-## Visão Geral
-Projeto externo vinculado ao AI Second Brain.
-
-## Informações Gerais
-- **Tipo**: Brownfield / Repositório Externo
-- **Localização Original**: \`${targetAbsolutePath}\`
-- **Status**: 🟢 Ativo / Em Desenvolvimento
-
-## Links & Documentação
-- Estado Atual: [CURRENT_STATE.md](CURRENT_STATE.md)
-- Lições Aprendidas: [LESSONS_LEARNED.md](LESSONS_LEARNED.md)
-`, `# ${safeName}
-
-## Overview
-External repository linked to AI Second Brain.
-
-## General Information
-- **Type**: Brownfield / External Repository
-- **Original Location**: \`${targetAbsolutePath}\`
-- **Status**: 🟢 Active / In Development
-
-## Links & Documentation
-- Current State: [CURRENT_STATE.md](CURRENT_STATE.md)
-- Lessons Learned: [LESSONS_LEARNED.md](LESSONS_LEARNED.md)
-`);
-        fs.writeFileSync(projectMdPath, starterProjectMd, 'utf-8');
-        console.log(tr(`   + Criado: PROJECT.md`, `   + Created: PROJECT.md`));
-    }
-
-    if (!hasCurrentStateMd) {
-        const starterCurrentStateMd = tr(`# ${safeName} — Estado Atual
-
-> Última atualização: ${today}
-
-## Status: 🟢 Ativo / Vinculado ao AI Second Brain
-- Repositório conectado e pronto para desenvolvimento com IA.
-`, `# ${safeName} — Current State
-
-> Last updated: ${today}
-
-## Status: 🟢 Active / Linked to AI Second Brain
-- Repository connected and ready for AI development.
-`);
-        fs.writeFileSync(currentStateMdPath, starterCurrentStateMd, 'utf-8');
-        console.log(tr(`   + Criado: CURRENT_STATE.md`, `   + Created: CURRENT_STATE.md`));
-    }
-
-    const lessonsLearnedMdPath = path.join(destLinkPath, 'LESSONS_LEARNED.md');
-    const hasLessonsLearnedMd = fs.existsSync(lessonsLearnedMdPath);
-    if (!hasLessonsLearnedMd) {
-        const starterLessonsLearnedMd = tr(`# ${safeName} — Lições Aprendidas
-
-> Erros, armadilhas técnicas e aprendizados específicos deste projeto.
-> Qualquer agente de IA ou desenvolvedor deve consultar este arquivo antes de alterar código neste repositório.
-
-## Histórico de Lições Aprendidas
-<!-- Registre novos aprendizados seguindo o formato: -->
-<!-- ### YYYY-MM-DD — Título do Aprendizado -->
-<!-- - Contexto: O que motivou o problema -->
-<!-- - Causa Raiz: Motivo técnico da falha -->
-<!-- - O que NÃO fazer: Padrão a evitar -->
-<!-- - Padrão Correto: Solução validada e obrigatória -->
-`, `# ${safeName} — Lessons Learned
-
-> Errors, technical pitfalls, and learnings specific to this project.
-> Any AI agent or developer must consult this file before modifying code in this repository.
-
-## Lessons Learned History
-<!-- Record new learnings following this format: -->
-<!-- ### YYYY-MM-DD — Learning Title -->
-<!-- - Context: What triggered the issue -->
-<!-- - Root Cause: Technical reason for the failure -->
-<!-- - What NOT to do: Anti-pattern to avoid -->
-<!-- - Validated Pattern: Mandatory verified solution -->
-`);
-        fs.writeFileSync(lessonsLearnedMdPath, starterLessonsLearnedMd, 'utf-8');
-        console.log(tr(
-            `   + Criado: LESSONS_LEARNED.md (Lições específicas do projeto)`,
-            `   + Created: LESSONS_LEARNED.md (Project-specific lessons learned)`
-        ));
-    }
-
-    // Pontes de Governança Agnóstica (para desenvolvedores que abrirem a pasta externa em qualquer IDE/IA)
-    const { writeBridges } = require('./bridge-templates');
-    const bridgeResult = writeBridges({ projectDir: destLinkPath, projectName: safeName, rootDir: ROOT_DIR, pathPrefix: './' });
-    bridgeResult.created.forEach(f => console.log(tr(`   + Criado: ${f} (Ponte de IA)`, `   + Created: ${f} (AI bridge)`)));
+    b.createdDirs.forEach(d => console.log(tr(`   + Diretório: ${d}`, `   + Directory: ${d}`)));
+    b.createdFiles.forEach(f => console.log(tr(`   + Criado: ${f}`, `   + Created: ${f}`)));
+    b.createdBridges.forEach(f => console.log(tr(`   + Criado: ${f} (Ponte de IA)`, `   + Created: ${f} (AI bridge)`)));
 }
 
-// 6. Atualização automática do Snapshot do Dashboard
+// Atualização automática do Snapshot do Dashboard
 try {
     const { scanVault } = require('./scan-vault');
     const vault = scanVault(ROOT_DIR);
@@ -206,7 +93,7 @@ try {
     const jsContent = `// ═══════════════════════════════════════════════════\n// AI SECOND BRAIN — Dynamic Vault Snapshot\n// Auto-generated: ${new Date().toISOString()}\n// ═══════════════════════════════════════════════════\n\nwindow.VAULT_SNAPSHOT = ${JSON.stringify(vault, null, 2)};\n`;
     fs.writeFileSync(outputPath, jsContent, 'utf-8');
     console.log(tr(`📊 Snapshot do Dashboard atualizado com sucesso.`, `📊 Dashboard snapshot updated successfully.`));
-} catch (e) {
+} catch (_) {
     // silencioso
 }
 
@@ -221,8 +108,8 @@ console.log(tr(
 ));
 console.log(tr(`\n💡 Dica de Operação:`, `\n💡 Operation Tip:`));
 console.log(tr(
-    `   • Modo Cockpit (Recomendado): Mantenha o AI Second Brain aberto no editor e trabalhe via 'projects/${safeName}/'.`,
-    `   • Cockpit Mode (Recommended): Keep AI Second Brain open in your editor and work via 'projects/${safeName}/'.`
+    `   • Modo Cockpit (Recomendado): Mantenha o AI Second Brain aberto no editor e trabalhe via 'projects/${result.safeName}/'.`,
+    `   • Cockpit Mode (Recommended): Keep AI Second Brain open in your editor and work via 'projects/${result.safeName}/'.`
 ));
 console.log(tr(
     `   • Modo Standalone: Se abrir a pasta original isolada em outro editor, as pontes manterão as diretrizes ativas.\n`,

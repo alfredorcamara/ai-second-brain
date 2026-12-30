@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { shouldIgnoreDirectory, shouldIgnoreFile } = require('./fs-ignore');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -102,7 +103,6 @@ function scanVault(rootDir = ROOT_DIR, options = {}) {
     const { includeProjects = true } = options;
     const files = [];
     const visitedDirs = new Set();
-    const ignoredFolders = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'vendor', '.vs', '.vscode', 'internals', '.internals']);
 
     function walk(currentDir) {
         try {
@@ -122,17 +122,16 @@ function scanVault(rootDir = ROOT_DIR, options = {}) {
 
         for (const entry of entries) {
             const name = entry.name;
-            const relPathEarly = normalizePath(path.relative(rootDir, path.join(currentDir, name)));
+            const fullPath = path.join(currentDir, name);
+            const relPathEarly = normalizePath(path.relative(rootDir, fullPath));
             const inProject = relPathEarly.startsWith('projects/');
             // Pontes de IA (dotfiles) dentro de projects/<nome>/ precisam ser indexadas
             const BRIDGE_DOTFILES = new Set(['.cursorrules', '.windsurfrules', '.clinerules']);
             const isBridgeDotfile = inProject && BRIDGE_DOTFILES.has(name.toLowerCase());
             const isGithubDir = inProject && entry.isDirectory() && name.toLowerCase() === '.github';
             if (name.startsWith('.') && name !== '.agents' && !isBridgeDotfile && !isGithubDir) continue;
-            if (ignoredFolders.has(name.toLowerCase())) continue;
 
-            const fullPath = path.join(currentDir, name);
-            const relPathFromRoot = normalizePath(path.relative(rootDir, fullPath));
+            const relPathFromRoot = relPathEarly;
 
             // Se includeProjects for falso, não entra em subpastas de projects/ (apenas processa projects/README.md)
             if (!includeProjects && relPathFromRoot.startsWith('projects/') && !relPathFromRoot.endsWith('README.md') && (entry.isDirectory() || entry.isSymbolicLink())) {
@@ -154,8 +153,10 @@ function scanVault(rootDir = ROOT_DIR, options = {}) {
             }
 
             if (isDirectory) {
+                // Preserva BACKUPS na árvore visual do projeto (`ignoreBackups: false`), ignorando todas as dependências multi-stack
+                if (shouldIgnoreDirectory(fullPath, { rootDir, ignoreBackups: false })) continue;
                 walk(fullPath);
-            } else if (name.toLowerCase().endsWith('.md') || isBridgeDotfile) {
+            } else if ((name.toLowerCase().endsWith('.md') || isBridgeDotfile) && !shouldIgnoreFile(fullPath, { rootDir })) {
                 try {
                     const relPath = normalizePath(path.relative(rootDir, fullPath));
                     const content = fs.readFileSync(fullPath, 'utf-8');

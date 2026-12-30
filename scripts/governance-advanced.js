@@ -16,13 +16,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const { shouldIgnoreDirectory } = require('./fs-ignore');
 
 // Famílias tecnológicas canônicas -> nomes de pacotes reais em npm, PyPI, NuGet e Go
 const TECH_FAMILY_PACKAGES = Object.freeze({
     postgresql: ['pg', 'postgres', 'postgresql', 'npgsql', 'npgsql.entityframeworkcore.postgresql', 'psycopg', 'psycopg2', 'psycopg2-binary', 'asyncpg', 'pgx'],
     mysql: ['mysql', 'mysql2', 'mysql.data', 'pomelo.entityframeworkcore.mysql', 'mysqlconnector', 'pymysql', 'mysqlclient', 'aiomysql'],
     mongodb: ['mongodb', 'mongoose', 'mongodb.driver', 'pymongo', 'motor', 'mongo-driver'],
-    sqlserver: ['mssql', 'tedious', 'sqlserver', 'microsoft.entityframeworkcore.sqlserver', 'microsoft.data.sqlclient', 'pyodbc', 'pymssql'],
+    sqlserver: ['mssql', 'tedious', 'sqlserver', 'microsoft.entityframeworkcore.sqlserver', 'microsoft.data.sqlclient', 'system.data.sqlclient', 'pyodbc', 'pymssql'],
     sqlite: ['sqlite', 'sqlite3', 'better-sqlite3', 'microsoft.entityframeworkcore.sqlite', 'aiosqlite'],
     redis: ['redis', 'ioredis', '@redis/client', 'stackexchange.redis', 'aioredis'],
     prisma: ['prisma', '@prisma/client'],
@@ -42,7 +43,7 @@ const TECH_FAMILY_PACKAGES = Object.freeze({
     kafka: ['kafkajs', 'confluent.kafka', 'kafka-python', 'aiokafka', 'kafka'],
     graphql: ['graphql', '@apollo/server', 'apollo-server'],
     stripe: ['stripe', 'stripe.net'],
-    jwt: ['jsonwebtoken', 'jose', '@fastify/jwt', 'pyjwt', 'microsoft.aspnetcore.authentication.jwtbearer']
+    jwt: ['jsonwebtoken', 'jose', '@fastify/jwt', 'pyjwt', 'microsoft.aspnetcore.authentication.jwtbearer', 'system.identitymodel.tokens.jwt']
 });
 
 // Aliases textuais amigáveis para prosa livre (ex: "SQL Server" -> sqlserver, "Postgres" -> postgresql)
@@ -332,12 +333,14 @@ function scanProjectInstalledDependencies(projectDir) {
         } catch (_) {}
     }
 
-    // 4. *.csproj (raiz e até 1 nível de subpasta)
-    const scanCsprojInDir = (dir, relPrefix = '') => {
+    // 4. *.csproj (.NET Core / .NET 5+) & packages.config (.NET Framework clássico) — raiz e até 1 nível de subpasta
+    const scanDotNetInDir = (dir, relPrefix = '') => {
         let entries = [];
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
         for (const e of entries) {
-            if (e.isFile() && e.name.toLowerCase().endsWith('.csproj')) {
+            if (!e.isFile()) continue;
+            const lowName = e.name.toLowerCase();
+            if (lowName.endsWith('.csproj') || lowName.endsWith('.fsproj') || lowName.endsWith('.vbproj')) {
                 try {
                     const xml = fs.readFileSync(path.join(dir, e.name), 'utf8');
                     const re = /<PackageReference\s+[^>]*Include=["']([^"']+)["']/gi;
@@ -346,16 +349,26 @@ function scanProjectInstalledDependencies(projectDir) {
                         addDep(m[1], relPrefix + e.name);
                     }
                 } catch (_) {}
+            } else if (lowName === 'packages.config') {
+                try {
+                    const xml = fs.readFileSync(path.join(dir, e.name), 'utf8');
+                    const re = /<package\s+[^>]*\bid=["']([^"']+)["']/gi;
+                    let m;
+                    while ((m = re.exec(xml)) !== null) {
+                        addDep(m[1], relPrefix + e.name);
+                    }
+                } catch (_) {}
             }
         }
     };
-    scanCsprojInDir(realDir, '');
+    scanDotNetInDir(realDir, '');
     try {
         const topEntries = fs.readdirSync(realDir, { withFileTypes: true });
         for (const e of topEntries) {
-            if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && e.name !== 'bin' && e.name !== 'obj') {
-                scanCsprojInDir(path.join(realDir, e.name), `${e.name}/`);
-            }
+            if (!e.isDirectory() || e.name.startsWith('.')) continue;
+            const subDir = path.join(realDir, e.name);
+            if (shouldIgnoreDirectory(subDir, { projectRoot: realDir, ignoreBackups: true })) continue;
+            scanDotNetInDir(subDir, `${e.name}/`);
         }
     } catch (_) {}
 

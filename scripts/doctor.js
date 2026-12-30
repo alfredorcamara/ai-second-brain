@@ -13,6 +13,16 @@
 const fs = require('fs');
 const path = require('path');
 const { tr } = require('./i18n-cli');
+const { shouldIgnoreDirectory, shouldIgnoreFile } = require('./fs-ignore');
+const {
+    extractMarkdownLinks,
+    isExternalOrAnchorTarget
+} = require('./markdown-links');
+const {
+    autoAdoptUnlinkedProjects,
+    isExistingCodeRepositoryProject,
+    isGovernanceScopedMarkdown
+} = require('./project-linker');
 const {
     existsWithExactCase,
     findSuggestedTarget,
@@ -22,11 +32,13 @@ const {
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const AUTO_FIX = !process.argv.includes('--no-fix') && !process.argv.includes('--check-only');
+const STRICT_MODE = process.argv.includes('--strict');
 
 const errors = [];
 const warnings = [];
 const fixedLinks = [];
 const renamedFiles = [];
+const adoptedProjects = [];
 let checkedLinksCount = 0;
 let checkedProjectsCount = 0;
 let checkedFilesCount = 0;
@@ -53,12 +65,9 @@ function getAllMarkdownFiles(dir, visited = new Set()) {
         return results;
     }
 
-    const ignoredFolders = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'target', 'vendor', '.vs', '.vscode', 'backups', '.archive', 'internals', '.internals']);
-
     for (const entry of entries) {
         const name = entry.name;
         if (name.startsWith('.') && name !== '.agents') continue;
-        if (ignoredFolders.has(name.toLowerCase())) continue;
 
         const fullPath = path.join(dir, name);
         let isDir = entry.isDirectory();
@@ -71,8 +80,9 @@ function getAllMarkdownFiles(dir, visited = new Set()) {
         }
 
         if (isDir) {
+            if (shouldIgnoreDirectory(fullPath, { rootDir: ROOT_DIR, ignoreBackups: true })) continue;
             results.push(...getAllMarkdownFiles(fullPath, visited));
-        } else if (name.toLowerCase().endsWith('.md')) {
+        } else if (name.toLowerCase().endsWith('.md') && !shouldIgnoreFile(fullPath, { rootDir: ROOT_DIR })) {
             results.push(fullPath);
         }
     }
@@ -91,22 +101,26 @@ function checkMarkdownLinks(filePath) {
     const relSource = normalizePath(path.relative(ROOT_DIR, filePath));
     checkedFilesCount++;
 
-    // Remove blocos de código multiline (```...```) e inline (`...`), preservando rótulos de links [`codigo`](url)
-    const sanitizedContent = rawContent
-        .replace(/```[\s\S]*?```/g, '')
-        .replace(/\[`([^`\]]+)`\]\((file:\/\/\/[^)]+)\)/g, '[$1]($2)')
-        .replace(/`[^`\n]+`/g, '');
+    let isExternalNonGovMarkdown = false;
+    if (relSource.startsWith('projects/')) {
+        const parts = relSource.split('/');
+        if (parts.length >= 3 && parts[1] && !parts[1].startsWith('.')) {
+            const projDir = path.join(ROOT_DIR, 'projects', parts[1]);
+            if (isExistingCodeRepositoryProject(projDir) && !isGovernanceScopedMarkdown(filePath, projDir, ROOT_DIR)) {
+                isExternalNonGovMarkdown = true;
+            }
+        }
+    }
 
-    const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
-    let match;
+    const extractedLinks = extractMarkdownLinks(rawContent);
     let updatedContent = rawContent;
     let fileModified = false;
 
-    while ((match = linkRegex.exec(sanitizedContent)) !== null) {
-        const linkRaw = match[2].trim();
-        
-        // Ignora links externos e âncoras locais
-        if (linkRaw.startsWith('http://') || linkRaw.startsWith('https://') || linkRaw.startsWith('mailto:') || linkRaw.startsWith('#')) {
+    for (const item of extractedLinks) {
+        const linkRaw = item.targetUrl;
+
+        // Ignora links externos (http, https, mailto, vscode, tel, data...) e âncoras locais (#)
+        if (isExternalOrAnchorTarget(linkRaw)) {
             continue;
         }
 
@@ -116,24 +130,45 @@ function checkMarkdownLinks(filePath) {
         if (targetPath.startsWith('file:///')) {
             targetPath = targetPath.replace('file:///', '');
             targetPath = decodeURIComponent(targetPath);
-            errors.push({
-                file: relSource,
-                type: 'HARDCODED_FILE_URL',
-                target: linkRaw,
-                resolved: targetPath,
-                message: tr(
-                    `Link absoluto 'file:///' proibido em documentos portáveis (use caminho relativo para funcionar em qualquer PC)`,
-                    `Absolute 'file:///' link forbidden in portable docs (use relative path so it works on any machine)`
-                )
-            });
+            if (isExternalNonGovMarkdown && !STRICT_MODE) {
+                warnings.push({
+                    file: relSource,
+                    type: 'REPO_MARKDOWN_FILE_URL',
+                    target: linkRaw,
+                    message: tr(
+                        `Link absoluto 'file:///' em Markdown pré-existente do repositório de código (fora dos contratos do Second Brain)`,
+                        `Absolute 'file:///' link in pre-existing code repository Markdown (outside Second Brain contracts)`
+                    )
+                });
+            } else {
+                errors.push({
+                    file: relSource,
+                    type: 'HARDCODED_FILE_URL',
+                    target: linkRaw,
+                    resolved: targetPath,
+                    message: tr(
+                        `Link absoluto 'file:///' proibido em documentos portáveis (use caminho relativo para funcionar em qualquer PC)`,
+                        `Absolute 'file:///' link forbidden in portable docs (use relative path so it works on any machine)`
+                    )
+                });
+            }
             continue;
         }
 
-        // Remove âncoras (#secao)
+        // Remove âncoras (#secao) e decodifica escapes de URL (ex.: %20 para espaços)
         const targetPathOnly = targetPath.split('#')[0].split('?')[0].trim();
         if (!targetPathOnly) continue;
 
-        const normalizedTargetPath = normalizePath(targetPathOnly);
+        let decodedTargetPath = targetPathOnly;
+        if (targetPathOnly.includes('%')) {
+            try {
+                decodedTargetPath = decodeURIComponent(targetPathOnly);
+            } catch (_) {
+                decodedTargetPath = targetPathOnly;
+            }
+        }
+
+        const normalizedTargetPath = normalizePath(decodedTargetPath);
         let resolvedTarget;
         if (normalizedTargetPath.startsWith('/')) {
             resolvedTarget = path.join(ROOT_DIR, normalizedTargetPath);
@@ -163,7 +198,7 @@ function checkMarkdownLinks(filePath) {
             const suggestion = findSuggestedTarget(resolvedTarget, targetPathOnly, ROOT_DIR);
             const suffix = linkRaw.slice(targetPathOnly.length);
 
-            if (AUTO_FIX && suggestion && suggestion.autoFixable) {
+            if (AUTO_FIX && !isExternalNonGovMarkdown && suggestion && suggestion.autoFixable) {
                 const replacementRaw = suggestion.suggestedTarget + suffix;
                 const result = replaceLinkInMarkdownOutsideCode(updatedContent, linkRaw, replacementRaw);
                 if (result.changed) {
@@ -178,18 +213,30 @@ function checkMarkdownLinks(filePath) {
                 }
             }
 
-            errors.push({
-                file: relSource,
-                type: 'BROKEN_LINK',
-                target: linkRaw,
-                resolved: normalizePath(path.relative(ROOT_DIR, resolvedTarget)),
-                suggestion: suggestion ? suggestion.suggestedTarget + suffix : null,
-                autoFixable: Boolean(suggestion && suggestion.autoFixable),
-                message: tr(
-                    `Arquivo ou diretório de destino não existe`,
-                    `Target file or directory does not exist`
-                )
-            });
+            if (isExternalNonGovMarkdown && !STRICT_MODE) {
+                warnings.push({
+                    file: relSource,
+                    type: 'REPO_MARKDOWN_BROKEN_LINK',
+                    target: linkRaw,
+                    message: tr(
+                        `Link quebrado em Markdown pré-existente do repositório de código (fora da governança do Second Brain; use --strict para reprovar ou .brainignore para silenciar)`,
+                        `Broken link in pre-existing code repository Markdown (outside Second Brain governance; use --strict to fail or .brainignore to silence)`
+                    )
+                });
+            } else {
+                errors.push({
+                    file: relSource,
+                    type: 'BROKEN_LINK',
+                    target: linkRaw,
+                    resolved: normalizePath(path.relative(ROOT_DIR, resolvedTarget)),
+                    suggestion: suggestion ? suggestion.suggestedTarget + suffix : null,
+                    autoFixable: Boolean(!isExternalNonGovMarkdown && suggestion && suggestion.autoFixable),
+                    message: tr(
+                        `Arquivo ou diretório de destino não existe`,
+                        `Target file or directory does not exist`
+                    )
+                });
+            }
         }
     }
 
@@ -227,10 +274,43 @@ function checkProjects() {
         checkedProjectsCount++;
         const projDir = path.join(projectsDir, proj);
         const requiredFiles = ['PROJECT.md', 'CURRENT_STATE.md'];
+        let projRootEntries = [];
+        try {
+            projRootEntries = fs.readdirSync(projDir);
+        } catch (_) {}
+
+        let bridgeReport = null;
+        try {
+            const { inspectProjectBridges } = require('./bridge-templates');
+            bridgeReport = inspectProjectBridges({ projectDir: projDir, projectName: proj, rootDir: ROOT_DIR });
+        } catch (_) {}
+
+        const validCustomPrefixes = bridgeReport
+            ? Array.from(new Set(
+                Object.values(bridgeReport.bridges || {})
+                    .filter(b => b && b.exists && b.status !== 'broken' && b.detectedPrefix && b.detectedPrefix !== './')
+                    .map(b => b.detectedPrefix)
+            ))
+            : [];
+
+        const resolveContractFilePath = (req) => {
+            const rootCandidate = path.join(projDir, req);
+            if (fs.existsSync(rootCandidate) || projRootEntries.includes(req)) {
+                return rootCandidate;
+            }
+            for (const pref of validCustomPrefixes) {
+                const subCandidate = path.resolve(projDir, pref, req);
+                if (fs.existsSync(subCandidate)) {
+                    return subCandidate;
+                }
+            }
+            return null;
+        };
+
+        const hasContractFile = (req) => Boolean(resolveContractFilePath(req));
 
         for (const req of requiredFiles) {
-            const reqPath = path.join(projDir, req);
-            if (!fs.existsSync(reqPath)) {
+            if (!hasContractFile(req)) {
                 errors.push({
                     file: `projects/${proj}`,
                     type: 'CONTRACT_VIOLATION',
@@ -244,29 +324,27 @@ function checkProjects() {
         }
 
         // Verifica pontes de IA quebradas (apenas quando os contratos obrigatórios do projeto existem)
-        if (requiredFiles.every(req => fs.existsSync(path.join(projDir, req)))) {
-            try {
-                const { inspectProjectBridges } = require('./bridge-templates');
-                const bridgeReport = inspectProjectBridges({ projectDir: projDir, projectName: proj, rootDir: ROOT_DIR });
-                for (const bInfo of Object.values(bridgeReport.bridges)) {
-                    if (bInfo.exists && bInfo.status === 'broken') {
-                        warnings.push({
-                            file: `projects/${proj}/${bInfo.file}`,
-                            type: 'BROKEN_AI_BRIDGE',
-                            target: bInfo.detectedPrefix ? `${bInfo.detectedPrefix}PROJECT.md` : bInfo.file,
-                            message: tr(
-                                `Ponte de IA aponta para caminho de contrato inválido neste projeto (use o botão '↻ Atualizar' na seção Pontes de IA do Cockpit)`,
-                                `AI bridge points to an invalid contract path for this project (use the '↻ Update' button in the Cockpit AI Bridges section)`
-                            )
-                        });
-                    }
+        if (bridgeReport && requiredFiles.every(req => hasContractFile(req))) {
+            for (const bInfo of Object.values(bridgeReport.bridges)) {
+                if (bInfo.exists && bInfo.status === 'broken') {
+                    warnings.push({
+                        file: `projects/${proj}/${bInfo.file}`,
+                        type: 'BROKEN_AI_BRIDGE',
+                        target: bInfo.detectedPrefix ? `${bInfo.detectedPrefix}PROJECT.md` : bInfo.file,
+                        message: tr(
+                            `Ponte de IA aponta para caminho de contrato inválido neste projeto (use o botão '↻ Atualizar' na seção Pontes de IA do Cockpit)`,
+                            `AI bridge points to an invalid contract path for this project (use the '↻ Update' button in the Cockpit AI Bridges section)`
+                        )
+                    });
                 }
-            } catch (_) {}
+            }
         }
 
-        // Verifica a seção '## Links' de PROJECT.md
-        const projectMdPath = path.join(projDir, 'PROJECT.md');
-        if (fs.existsSync(projectMdPath)) {
+        // Verifica a seção '## Links' de PROJECT.md (na raiz ou na subpasta customizada)
+        const projectMdPath = resolveContractFilePath('PROJECT.md');
+        if (projectMdPath && fs.existsSync(projectMdPath)) {
+            const contractBaseDir = path.dirname(projectMdPath);
+            const relProjectMd = normalizePath(path.relative(ROOT_DIR, projectMdPath));
             const content = fs.readFileSync(projectMdPath, 'utf-8');
             const linksSection = content.match(/##\s+Links[\s\S]*?(?=\n##|\Z)/i);
             if (linksSection) {
@@ -276,12 +354,12 @@ function checkProjects() {
                     if (lineMatch) {
                         const ref = lineMatch[1].trim();
                         checkedLinksCount++;
-                        const resolvedPath = path.resolve(projDir, ref);
+                        const resolvedPath = path.resolve(contractBaseDir, ref);
                         const cleanPath = resolvedPath.replace(/\/$/, '');
 
                         if (!fs.existsSync(resolvedPath) && !fs.existsSync(cleanPath)) {
                             errors.push({
-                                file: `projects/${proj}/PROJECT.md`,
+                                file: relProjectMd,
                                 type: 'PROJECT_BROKEN_LINK',
                                 target: ref,
                                 resolved: normalizePath(path.relative(ROOT_DIR, resolvedPath)),
@@ -391,7 +469,7 @@ function checkJavaScriptSyntax() {
         for (const entry of entries) {
             const fullPath = path.join(dir, entry.name);
             if (entry.isDirectory()) {
-                if (['node_modules', '.git', 'vendor'].includes(entry.name.toLowerCase())) continue;
+                if (shouldIgnoreDirectory(fullPath, { rootDir: ROOT_DIR, ignoreBackups: true })) continue;
                 scanJs(fullPath);
             } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.min.js')) {
                 checkedJsCount++;
@@ -508,6 +586,8 @@ function runDoctor() {
     console.log('════════════════════════════════════════════════════════════\n');
 
     if (AUTO_FIX) {
+        const adopted = autoAdoptUnlinkedProjects(ROOT_DIR);
+        adoptedProjects.push(...adopted);
         const healSummary = healAllProjects(ROOT_DIR);
         renamedFiles.push(...healSummary.renamed);
         fixedLinks.push(...healSummary.fixedLinks);
@@ -559,6 +639,18 @@ function runDoctor() {
     }
 
     checkGitUpdateStatus();
+
+    if (adoptedProjects.length > 0) {
+        console.log(tr(
+            `🔗 ${adoptedProjects.length} PROJETO(S) EXISTENTE(S) ADOTADO(S) AUTOMATICAMENTE EM projects/:`,
+            `🔗 ${adoptedProjects.length} EXISTING PROJECT(S) AUTOMATICALLY ONBOARDED IN projects/:`
+        ));
+        adoptedProjects.forEach((ap, i) => {
+            const items = [...(ap.createdFiles || []), ...(ap.createdBridges || [])].join(', ');
+            console.log(`   ${i + 1}. [AUTO_ONBOARDED] projects/${ap.projectName}${items ? ` (+ ${items})` : ''}`);
+        });
+        console.log('');
+    }
 
     if (renamedFiles.length > 0 || fixedLinks.length > 0) {
         const totalHealed = renamedFiles.length + fixedLinks.length;

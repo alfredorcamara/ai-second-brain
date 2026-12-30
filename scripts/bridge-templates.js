@@ -611,12 +611,28 @@ function updateActiveBridges({ projectDir, projectName, rootDir, pathPrefix, pre
         return { created: [], skipped: [], preservedCustom: [] };
     }
 
+    // Se o usuário não forçou um novo `pathPrefix`, preserva o prefixo válido já utilizado pelas pontes ativas
+    // (ex.: `./` em projetos existentes auto-adotados sem symlink ou `docs/second-brain/`)
+    let effectivePathPrefix = pathPrefix;
+    const hasExplicitPrefix = pathPrefix !== undefined && pathPrefix !== null && String(pathPrefix).trim() !== '';
+    if (!hasExplicitPrefix) {
+        const validDetectedPrefixes = Array.from(new Set(
+            activeKeys
+                .map(k => inspection.bridges[k])
+                .filter(b => b && b.status !== 'broken' && b.detectedPrefix !== undefined)
+                .map(b => b.detectedPrefix === '' ? './' : b.detectedPrefix)
+        ));
+        if (validDetectedPrefixes.length === 1) {
+            effectivePathPrefix = validDetectedPrefixes[0];
+        }
+    }
+
     return writeBridges({
         projectDir,
         projectName,
         rootDir,
         tools: activeKeys,
-        pathPrefix,
+        pathPrefix: effectivePathPrefix,
         overwrite: true,
         preserveCustomTail,
         lang

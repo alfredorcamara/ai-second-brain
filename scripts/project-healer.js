@@ -13,6 +13,16 @@
 
 const fs = require('fs');
 const path = require('path');
+const { shouldIgnoreDirectory, shouldIgnoreFile } = require('./fs-ignore');
+const {
+    extractMarkdownLinks,
+    isExternalOrAnchorTarget,
+    replaceMarkdownLinkTargetOutsideCode
+} = require('./markdown-links');
+const {
+    isExistingCodeRepositoryProject,
+    isGovernanceScopedMarkdown
+} = require('./project-linker');
 
 const CANONICAL_CONTRACT_FILES = [
     'PROJECT.md',
@@ -118,30 +128,14 @@ function findSuggestedTarget(resolvedTarget, targetPathOnly, rootDir) {
 
 /**
  * Substitui links Markdown `](oldTarget)` -> `](newTarget)` preservando:
- * - Blocos de código fenced (```...```)
- * - Código inline (`...`)
+ * - Blocos de código fenced (```...``` e ~~~...~~~)
+ * - Código inline (`...`) e títulos CommonMark opcionais (`"Título"`).
  */
 function replaceLinkInMarkdownOutsideCode(content, oldTarget, newTarget) {
-    const fencedParts = content.split(/(```[\s\S]*?```)/g);
-    let changed = false;
-    const escapedOld = oldTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(\\]\\()\\s*${escapedOld}(\\s*\\))`, 'g');
-
-    for (let i = 0; i < fencedParts.length; i += 2) {
-        const inlineParts = fencedParts[i].split(/(`[^`\n]+`)/g);
-        for (let j = 0; j < inlineParts.length; j += 2) {
-            const updated = inlineParts[j].replace(regex, `$1${newTarget}$2`);
-            if (updated !== inlineParts[j]) {
-                inlineParts[j] = updated;
-                changed = true;
-            }
-        }
-        fencedParts[i] = inlineParts.join('');
-    }
-    return { content: fencedParts.join(''), changed };
+    return replaceMarkdownLinkTargetOutsideCode(content, oldTarget, newTarget);
 }
 
-function collectMarkdownFiles(dir, visited = new Set()) {
+function collectMarkdownFiles(dir, visited = new Set(), options = {}) {
     const results = [];
     try {
         const canonical = fs.realpathSync(dir);
@@ -158,10 +152,12 @@ function collectMarkdownFiles(dir, visited = new Set()) {
         return results;
     }
 
+    const rootDir = options.rootDir || null;
+    const projectRoot = options.projectRoot || null;
+
     for (const entry of entries) {
         const name = entry.name;
         if (name.startsWith('.') || name.includes('.__heal_')) continue;
-        if (IGNORED_DIRS.has(name.toLowerCase())) continue;
 
         const fullPath = path.join(dir, name);
         let isDir = entry.isDirectory();
@@ -174,8 +170,9 @@ function collectMarkdownFiles(dir, visited = new Set()) {
         }
 
         if (isDir) {
-            results.push(...collectMarkdownFiles(fullPath, visited));
-        } else if (name.toLowerCase().endsWith('.md')) {
+            if (shouldIgnoreDirectory(fullPath, { rootDir, projectRoot, ignoreBackups: true })) continue;
+            results.push(...collectMarkdownFiles(fullPath, visited, options));
+        } else if (name.toLowerCase().endsWith('.md') && !shouldIgnoreFile(fullPath, { rootDir, projectRoot })) {
             results.push(fullPath);
         }
     }
@@ -254,33 +251,30 @@ function healMarkdownFileLinks(filePath, rootDir) {
 
     const fileDir = path.dirname(filePath);
     const relSource = normalizePath(path.relative(rootDir, filePath));
+    const extractedLinks = extractMarkdownLinks(rawContent);
 
-    const sanitizedContent = rawContent
-        .replace(/```[\s\S]*?```/g, '')
-        .replace(/\[`([^`\]]+)`\]\((file:\/\/\/[^)]+)\)/g, '[$1]($2)')
-        .replace(/`[^`\n]+`/g, '');
-
-    const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
-    let match;
     let updatedContent = rawContent;
     let fileModified = false;
 
-    while ((match = linkRegex.exec(sanitizedContent)) !== null) {
-        const linkRaw = match[2].trim();
-        if (
-            linkRaw.startsWith('http://') ||
-            linkRaw.startsWith('https://') ||
-            linkRaw.startsWith('mailto:') ||
-            linkRaw.startsWith('#') ||
-            linkRaw.startsWith('file:///')
-        ) {
+    for (const item of extractedLinks) {
+        const linkRaw = item.targetUrl;
+        if (isExternalOrAnchorTarget(linkRaw) || linkRaw.startsWith('file:///')) {
             continue;
         }
 
         const targetPathOnly = linkRaw.split('#')[0].split('?')[0].trim();
         if (!targetPathOnly) continue;
 
-        const normalizedTargetPath = normalizePath(targetPathOnly);
+        let decodedTargetPath = targetPathOnly;
+        if (targetPathOnly.includes('%')) {
+            try {
+                decodedTargetPath = decodeURIComponent(targetPathOnly);
+            } catch (_) {
+                decodedTargetPath = targetPathOnly;
+            }
+        }
+
+        const normalizedTargetPath = normalizePath(decodedTargetPath);
         const resolvedTarget = normalizedTargetPath.startsWith('/')
             ? path.join(rootDir, normalizedTargetPath)
             : path.resolve(fileDir, normalizedTargetPath);
@@ -537,7 +531,11 @@ function healProjectFileEvent(projectDir, changedFilePath, rootDir = path.resolv
         }
     }
 
-    const fixedLinks = targetFile ? healMarkdownFileLinks(targetFile, rootDir) : [];
+    const canAutoEditTarget = targetFile && (
+        !isExistingCodeRepositoryProject(projectDir) ||
+        isGovernanceScopedMarkdown(targetFile, projectDir, rootDir)
+    );
+    const fixedLinks = canAutoEditTarget ? healMarkdownFileLinks(targetFile, rootDir) : [];
 
     // Se o arquivo alterado é uma ponte oficial ou um contrato foi renomeado, cura grafia de contratos nas pontes
     if (targetFile) {
@@ -688,10 +686,15 @@ function healProject(projectDir, rootDir = path.resolve(__dirname, '..')) {
     }
 
     const renamed = healProjectContractFilenames(projectDir, rootDir);
-    const mdFiles = collectMarkdownFiles(projectDir);
+    const mdFiles = collectMarkdownFiles(projectDir, new Set(), { rootDir, projectRoot: projectDir });
+    const isCodeRepo = isExistingCodeRepositoryProject(projectDir);
     const fixedLinks = [];
 
     for (const mdFile of mdFiles) {
+        // Em repositórios de código existentes (vinculados ou clonados), nunca edita `.md` pré-existentes fora da governança
+        if (isCodeRepo && !isGovernanceScopedMarkdown(mdFile, projectDir, rootDir)) {
+            continue;
+        }
         fixedLinks.push(...healMarkdownFileLinks(mdFile, rootDir));
     }
     fixedLinks.push(...healProjectBridgePaths(projectDir, rootDir));

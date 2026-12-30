@@ -422,6 +422,8 @@
         "⚡ Junção NTFS / Symlink nativo instantâneo": "⚡ Instant native NTFS Junction / Symlink",
         "📂 Mantém seu código 100% no local original": "📂 Keeps your code 100% in its original folder",
         "🧠 Adiciona governança e memória imediatamente": "🧠 Adds governance and persistent memory immediately",
+        "🛡️ Filtro Multi-Stack (NuGet, venv, Pods, Monorepos) & Auto-Onboarding": "🛡️ Multi-Stack Filter (NuGet, venv, Pods, Monorepos) & Auto-Onboarding",
+        "🛡️ <strong>Blindagem Multi-Stack & Auto-Onboarding:</strong> Pacotes de terceiros (NuGet <code>packages/</code>, <code>node_modules</code>, <code>venv</code>, <code>target</code>, <code>vendor</code>, <code>Pods</code>, Unity <code>Library</code>) são filtrados automaticamente preservando Monorepos (suporta <code>.brainignore</code> opcional). Pastas copiadas ou clonadas direto em <code>projects/&lt;nome&gt;/</code> também recebem a governança automaticamente.": "🛡️ <strong>Multi-Stack Shielding & Auto-Onboarding:</strong> Third-party packages (NuGet <code>packages/</code>, <code>node_modules</code>, <code>venv</code>, <code>target</code>, <code>vendor</code>, <code>Pods</code>, Unity <code>Library</code>) are filtered automatically while preserving Monorepos (supports optional <code>.brainignore</code>). Folders copied or cloned directly into <code>projects/&lt;name&gt;/</code> also receive governance automatically.",
         "Vincular Pasta →": "Link Folder →",
         "Nome do Projeto <span class=\"req\">*</span>": "Project Name <span class=\"req\">*</span>",
         "Nome do Projeto": "Project Name",

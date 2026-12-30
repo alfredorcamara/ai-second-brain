@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.9] — 2026-12-30
+
+### 🛡️ Universal Multi-Stack Dependency Shielding, Linear CommonMark Link Parser & Unified Brownfield Onboarding Engine (SSOT)
+- **Universal Multi-Stack Dependency, Build & Cache Filter (`scripts/fs-ignore.js`)**:
+  - Single source of truth shared across all 7 framework subsystems (`doctor.js`, `scan-vault.js`, `project-healer.js`, `brain-mcp.js`, `server.js` [`/backup`, `countFiles`, and `O(1)` zero-disk-I/O `fs.watch`], and `governance-advanced.js`), eliminating false-positive broken links inside third-party packages, noisy nodes in the 3D Neural Graph and `Ctrl+K` search, bloated backup dossiers, and wasted MCP file slots.
+  - **Dual-Lock NuGet vs. Monorepo Detection (`packages/`)**: automatically identifies all **.NET** NuGet generations — classic `.NET Framework` (`packages/<Id>.<SemVer>/` with or without `.nupkg`, at root or nested Solution folders, including MSBuild-only `build/` packages), `-ExcludeVersion`, and `.NET Core / .NET 5–10` hierarchical NuGet V3 caches (`packages/<id>/<semver>/`) — while preserving **100%** of authored Monorepo packages (`packages/web-ui`, `packages/Core.Api` containing `package.json`, `*.csproj`, `pyproject.toml`, `go.mod`, `Cargo.toml`, or `src/`).
+  - **Multi-Stack Coverage & Explicit `.brainignore`**: covers Python (`venv`, `.venv`, `__pypackages__`, and `env/` strictly when `pyvenv.cfg` / `Scripts/activate` exists, keeping authored `env/` config folders), Java/Rust/Android (`target`, `.gradle`, `.mvn`, `.m2`), PHP/Go/Ruby (`vendor`, `.bundle`), iOS/macOS (`Pods`, `Carthage`, `DerivedData`, `.swiftpm`), Dart/Flutter/Elixir (`.dart_tool`, `_build`, `deps/` with `mix.exs`), Game Engines (`PackageCache`, `Library`/`Temp` only in Unity repos with `Assets` + `ProjectSettings`, `Intermediate`/`Saved` with `*.uproject`), C/C++/CMake/Bazel/Zig/Haskell (`CMakeFiles`, `cmake-build-*`, `bazel-*`, `zig-cache`, `dist-newstyle`), and DevOps (`.terraform`, `.serverless`). Supports optional per-project `.brainignore` without reading `.gitignore` (preserving local gitignored AI notes while always protecting canonical contracts).
+  - **Proactive Governance for `.NET Framework` (`scripts/governance-advanced.js`)**: `ADR_STACK_DRIFT` now inspects classic **`packages.config`** (`<package id="..." />`) manifests alongside SDK-style `.csproj` `<PackageReference>`.
+- **Unified Brownfield SSOT Engine & Direct `projects/<name>/` Auto-Onboarding (`scripts/project-linker.js`)**:
+  - Unifies with zero duplicated code the Cockpit linking screen (`POST /api/projects/link`), the CLI (`npm run project:link`), and **automatic onboarding** whenever a developer copies, moves, or `git clone`s an existing project directly into `projects/<name>/` (without `isSymbolicLink()`).
+  - Idempotently and non-destructively initializes missing contracts (`PROJECT.md`, `CURRENT_STATE.md`, `ARCHITECTURE.md`, `LESSONS_LEARNED.md`), `DECISIONS/`, `MEMORY/sessions/`, and the `./` AI bridge (`bootstrapExistingProject`), guarded against active Git locks (`.git/*.lock`), with a `2.5s` `fs.watch` stabilization window, Linux/WSL fallback on `GET /api/vault`, custom subfolder contract support (`docs/second-brain/`) in `doctor.js`, `./` prefix preservation in `updateActiveBridges`, and zero resurrection of intentionally deleted bridges (`🗑️ Clear All`).
+- **Linear CommonMark Link Parser & Legacy Markdown Isolation (`scripts/markdown-links.js`, `doctor.js`, `project-healer.js`)**:
+  - Single-pass line-by-line scanner (0ms, ReDoS-immune) eliminating multiline false matches, keeping full inline-code spans untouched (`` `[example](./path.md)` ``), validating code-labeled links (`` [`FILE.md`](./path.md) ``), supporting nested clickable badges `[![Badge](./img.svg)](./doc.md)`, balanced parentheses (`guide-(v2).md`), `<...>`, `"..."` titles, `%20` URL decoding, and external URI schemes (`vscode://`, `cursor://`, `tel:`, `data:`).
+  - Inside existing code repositories, pre-existing `.md` files outside Second Brain governance scope are never auto-edited by `project-healer.js` and surface legacy broken links as `⚠️ WARNING [REPO_MARKDOWN_BROKEN_LINK]` by default (or blocking errors under `npm run doctor -- --strict`).
+- **15 Automated Test Suites (`scripts/test-multistack-and-onboarding.js`)**:
+  - Comprehensive end-to-end suite integrated into `npm test` (`15/15` checks passing across Ubuntu, macOS, and Windows CI).
+
+---
+
 ## [1.7.8] — 2026-12-30
 
 ### 🐧🍎🪟 Cross-Platform POSIX Launcher (`start-brain.sh`) & Automated 3-OS GitHub Actions CI

@@ -149,8 +149,8 @@ AI_SECOND_BRAIN/
 │   ├── architecture/            ← Padrões arquiteturais e boas práticas
 │   └── security/                ← OWASP, higienização e segurança com IA
 │
-├── projects/                    ← Seus projetos reais (APIs, SaaS, Mobile, Jogos)
-│   └── <seu-projeto>/           ← Cada projeto com seus próprios contratos vivos
+├── projects/                    ← Seus projetos reais (Greenfield, vinculados ou clonados direto aqui)
+│   └── <seu-projeto>/           ← Cada projeto com contratos vivos, filtro multi-stack e .brainignore opcional
 │       ├── PROJECT.md           ← Visão e stack oficial
 │       ├── ARCHITECTURE.md      ← Desenho técnico e decisões
 │       ├── CURRENT_STATE.md     ← Roadmap ativo e progresso
@@ -174,9 +174,9 @@ AI_SECOND_BRAIN/
 | `npm start` *(ou `start-brain.bat` / `sh start-brain.sh`)* | **Forma mais rápida:** Sincroniza o cofre, inicia o servidor e abre o Cockpit no navegador (Windows, macOS e Linux) |
 | `node server.js --en` *(ou `--pt`)* | Inicia o servidor diretamente forçando o idioma selecionado (English / Português) |
 | `npm run project:new <nome>` | Cria um novo projeto assistido por IA com contratos de governança |
-| `npm run project:link <nome> <caminho>` | Vincula um repositório Git existente via junção NTFS (Windows) ou symlink (macOS/Linux) sem duplicar arquivos |
-| `npm run doctor` *(ou `npm run check`)* | Executa o linter de integridade: valida links Markdown, contratos de projetos, integridade MCP/ACP e **sintaxe de 100% dos scripts JS** |
-| `npm test` | Executa todas as suítes automatizadas (`test-ai-error-jev`, `test-usage-ledger`, `test-brain-mcp`, `test-brain-acp`) + self-tests MCP/ACP |
+| `npm run project:link <nome> <caminho>` | Vincula um repositório existente via junção NTFS (Windows) ou symlink (macOS/Linux) sem duplicar arquivos *(projetos colados/clonados direto em `projects/<nome>/` também são auto-adotados pelo mesmo motor SSOT)* |
+| `npm run doctor` *(ou `npm run check`)* | Executa o linter de integridade multi-stack: ignora pacotes de terceiros (NuGet, `venv`, `vendor`, `Pods`, `target`), valida links CommonMark, contratos (raiz ou subpasta customizada), MCP/ACP e **100% dos scripts JS** *(use `-- --strict` para reprovar também `.md` legados fora da governança)* |
+| `npm test` | Executa todas as **15 suítes automatizadas** (governança, segurança Zero-Trust, filtro multi-stack & auto-onboarding, BM25 bilíngue, MCP/ACP, auto-cura e FinOps) |
 | `npm run version:sync` | Sincroniza automaticamente a versão do `package.json` em todas as interfaces HTML, apps e dicionários |
 | `npm run scan` | Força a re-varredura do cofre e atualiza o snapshot estático para visualização offline |
 | `npm run sync:demo` | Sincroniza os assets visuais e o cofre curado diretamente para o repositório do site público |

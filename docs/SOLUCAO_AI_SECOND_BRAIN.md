@@ -142,6 +142,15 @@ Além das pontes estáticas em Markdown, o AI Second Brain oferece duas camadas 
 
 ---
 
+## 6.6. Onboarding Brownfield Unificado (SSOT) & Blindagem Multi-Stack
+
+Para projetos corporativos e legados existentes de qualquer tecnologia ou geração, a plataforma opera com dois motores determinísticos integrados:
+
+- **Motor Único de Vinculação & Auto-Onboarding (`scripts/project-linker.js`):** unifica sem duplicação de código a tela do Cockpit (`Vincular Projeto Existente`), o CLI (`npm run project:link`) e a **auto-adoção automática** de repositórios copiados ou clonados direto em `projects/<nome>/` (criando contratos ausentes, `DECISIONS/`, `MEMORY/sessions/` e ponte `./` com respeito a locks do Git e subpastas customizadas como `docs/second-brain/`).
+- **Filtro Multi-Stack Inteligente (`scripts/fs-ignore.js` & `.brainignore`):** compartilhado entre `doctor.js`, Grafo 3D (`scan-vault.js`), busca `Ctrl+K`, MCP, `/backup` e `ADR_STACK_DRIFT` (incluindo suporte a `packages.config` do `.NET Framework`), distinguindo automaticamente pacotes NuGet de terceiros em `packages/` de módulos autorais de Monorepos (`packages/web-ui`), além de cobrir Python (`venv`/`.venv`/`__pypackages__`), Java/Rust (`target`), PHP/Go (`vendor`), iOS (`Pods`), Elixir (`deps`), Unity (`Library`), C++/CMake/Bazel e `.brainignore` explícito.
+
+---
+
 ## 7. Checklists de Governança & FAQ Técnico
 
 ### Checklist de Início de Tarefa
