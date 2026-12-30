@@ -96,7 +96,7 @@ Research definitions are never static. In AI Second Brain, we adopt the **Live P
   - Decomposed topic preview with category badges (`knowledge` vs `actionable`)
   - 3D lab cards with Live Prompt container, counters, and quick actions
   - Live Prompt modal with version history timeline (`definitionHistory`)
-  - Native Windows File Explorer launcher for physical research folders
+  - Native system file manager launcher (Explorer, Finder, or Linux) for physical research folders
   - Geometric layout fix preventing title collision with `🟢 Active` badge
 - [x] **Stage 3: Autonomous Execution Engine & Knowledge Synthesis** (Completed 2026-10-02)
   - Autonomous research worker in `scripts/research-engine.js`

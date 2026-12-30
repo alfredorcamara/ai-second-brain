@@ -31,6 +31,6 @@ Para garantir a segurança jurídica do projeto e manter o mantenedor com liberd
    - Documentação como código e respeito às decisões arquiteturais (`ADRs`).
 4. **Envie um Pull Request**:
    - Descreva com clareza o problema resolvido ou a melhoria implementada.
-   - Certifique-se de que testes básicos e a inicialização via `npm start` continuem funcionando.
+   - Valide localmente com `npm run doctor` e `npm test` (as 14 suítes e o linter bilíngue também são executados automaticamente no GitHub Actions em **Windows, macOS e Linux** a cada PR), além da inicialização via `npm start`.
 
 Dúvidas ou propostas de parcerias comerciais? Entre em contato diretamente com [@alfredorcamara](https://github.com/alfredorcamara).

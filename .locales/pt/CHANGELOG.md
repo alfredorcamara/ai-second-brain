@@ -7,6 +7,21 @@ e este projeto adere ao [Versionamento Semântico (SemVer)](https://semver.org/l
 
 ---
 
+## [1.7.8] — 2026-12-30
+
+### 🐧🍎🪟 Inicializador POSIX Multiplataforma (`start-brain.sh`) & CI Automatizado nos 3 Sistemas Operacionais
+- **Inicializador Nativo para macOS e Linux (`start-brain.sh` + `.gitattributes`)**:
+  - Novo script POSIX `sh` com permissão executável `100755` no Git e quebras de linha `LF` blindadas (`*.sh text eol=lf`), equivalente ao `start-brain.bat` do Windows.
+  - Resolve automaticamente o diretório do workspace (mesmo em caminhos com espaços), valida a presença do Node.js e a versão mínima exigida (**Node.js 18+**) com diagnóstico amigável bilíngue (PT/EN) e inicia `server.js` preservando todos os argumentos (`--pt` / `--en`).
+  - Coberto pela blindagem Zero-Trust de `/api/system/open-file` (`403` validado em `scripts/test-security.js`).
+- **Pipeline de CI Multiplataforma no GitHub Actions (`.github/workflows/ci.yml`)**:
+  - Execução automatizada a cada push e Pull Request em matriz cobrindo **Ubuntu (Node 18, 20 e 22)**, **macOS (Node 20)** e **Windows (Node 20)** sob privilégio mínimo (`permissions: contents: read`), `concurrency` e disjuntor `timeout-minutes: 10`.
+  - Valida permissão `+x` e sintaxe POSIX de `start-brain.sh`, integridade do `npm run doctor` em Português, ciclo completo de troca bilíngue (`npm run lang:en` → `npm run doctor` → `npm run lang:pt`) em steps independentes e todas as **14 suítes do `npm test`**.
+- **Documentação Bilíngue, Licença & Snapshots Sincronizados (`README.md`, `.locales/`, `CONTRIBUTING.md`, `docs/`)**:
+  - Guia rápido lado a lado para **Windows, macOS e Linux** nos READMEs (PT e EN), na Landing Page oficial e nos manuais, alinhamento do badge de licença para **`FSL-1.1-MIT`**, atualização da seção MCP Local (6 tools ativas incluindo `propose_lesson`) com paridade 100% em `scripts/build-locales-content.js` e snapshots offline (`vault-data.js` e `vault-locales.js`).
+
+---
+
 ## [1.7.7] — 2026-12-26
 
 ### 🚀 Easter Egg 3D Isolado — Batalha no Espaço Profundo (Deep Space Dogfight)

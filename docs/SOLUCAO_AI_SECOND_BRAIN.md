@@ -125,7 +125,7 @@ O portal web do AI Second Brain (`docs/brain-ui/`) oferece três modos de trabal
    - 🔬 Research Lab
    - 🧮 Diagnóstico de Memória & Saúde
    - 🔮 Grafo Neural 3D Dedicado
-   - 📦 Backup, Dossiê & Windows Explorer
+   - 📦 Backup, Dossiê & Gerenciador de Arquivos (Explorer / Finder / Linux)
 
 ---
 

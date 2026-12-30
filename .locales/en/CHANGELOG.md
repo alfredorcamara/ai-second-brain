@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.8] — 2026-12-30
+
+### 🐧🍎🪟 Cross-Platform POSIX Launcher (`start-brain.sh`) & Automated 3-OS GitHub Actions CI
+- **Native Launcher for macOS & Linux (`start-brain.sh` + `.gitattributes`)**:
+  - New POSIX `sh` startup script tracked with `100755` executable mode in Git and strict `LF` line-ending enforcement (`*.sh text eol=lf`), matching `start-brain.bat` on Windows.
+  - Resolves its own workspace directory safely (including paths with spaces), verifies Node.js availability and minimum version (**Node.js 18+**) with friendly bilingual (PT/EN) diagnostics, and launches `server.js` forwarding all CLI flags (`--pt` / `--en`).
+  - Explicitly covered by `/api/system/open-file` Zero-Trust execution blocking (`403` verified in `scripts/test-security.js`).
+- **Cross-Platform GitHub Actions CI Pipeline (`.github/workflows/ci.yml`)**:
+  - Automated matrix verification on every push and Pull Request across **Ubuntu (Node 18, 20, and 22)**, **macOS (Node 20)**, and **Windows (Node 20)** with least-privilege `permissions: contents: read`, smart branch `concurrency`, and `timeout-minutes: 10`.
+  - Verifies `+x` permissions and POSIX syntax on `start-brain.sh`, `npm run doctor` in Portuguese, full bilingual swap & integrity check (`npm run lang:en` → `npm run doctor` → `npm run lang:pt`) in isolated steps, and all **14 `npm test` suites**.
+- **Bilingual Documentation, License Badge & Offline Snapshots (`README.md`, `.locales/`, `CONTRIBUTING.md`, `docs/`)**:
+  - Side-by-side **Windows, macOS, and Linux** quickstart instructions across PT/EN READMEs, the official Landing Page, and user guides, unified **`FSL-1.1-MIT`** license badge, full English parity for the Local MCP + ACP Proxy section (all 6 MCP tools including `propose_lesson`) synced with `scripts/build-locales-content.js`, and refreshed offline snapshots (`vault-data.js` & `vault-locales.js`).
+
+---
+
 ## [1.7.7] — 2026-12-26
 
 ### 🚀 Isolated 3D Easter Egg — Deep Space Dogfight

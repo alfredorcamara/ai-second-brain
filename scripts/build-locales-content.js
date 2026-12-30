@@ -418,8 +418,8 @@ Thank you for your interest in contributing to **AI Second Brain**! 🧠✨
 3. **Respect the Core Rules**:
    - Read [00-core.md](.agents/rules/00-core.md) and [01-ai-decision.md](.agents/rules/01-ai-decision.md).
    - Never hardcode AI model catalogs or break existing governance contracts.
-4. **Validate Integrity**:
-   - Run \`npm run doctor\` (\`node scripts/doctor.js\`) and ensure **100% health** (zero broken links or JS syntax errors).
+4. **Validate Integrity & Tests**:
+   - Run \`npm run doctor\` and \`npm test\` locally and ensure **100% health** (all 14 test suites and the bilingual linter also run automatically on GitHub Actions across **Windows, macOS, and Linux** on every PR).
 5. **Commit** following Conventional Commits (\`feat:\`, \`fix:\`, \`docs:\`, \`refactor:\`).
 6. **Open a Pull Request** describing the context, problem solved, and validation steps.
 
@@ -1240,7 +1240,7 @@ AI_SECOND_BRAIN/
 <p align="center">
   <a href="https://github.com/alfredorcamara/ai-second-brain/stargazers"><img src="https://img.shields.io/github/stars/alfredorcamara/ai-second-brain?style=for-the-badge&logo=github&color=38bdf8&logoColor=white&label=Star%20on%20GitHub%20%E2%AD%90" alt="GitHub Stars" /></a>
   <a href="https://github.com/alfredorcamara/ai-second-brain/releases"><img src="https://img.shields.io/github/v/tag/alfredorcamara/ai-second-brain?style=for-the-badge&color=8b5cf6" alt="Release" /></a>
-  <a href="https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
+  <a href="https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -1262,20 +1262,21 @@ AI_SECOND_BRAIN/
 
 ## ⚡ How to Start the Brain Cockpit
 
-The simplest, fastest, and recommended way to start **AI Second Brain** on your machine:
+**AI Second Brain** runs natively on **Windows, macOS, and Linux** (100% pure Node.js, zero external dependencies — requires only **Node.js 18+**):
 
-> ### 🟢 Double-click \`start-brain.bat\`
-> 
-> It handles everything automatically in the background:
-> 1. Starts the high-performance local server with Live Reload support (SSE);
-> 2. Synchronizes the neural vault and validates governance contracts;
-> 3. Instantly opens the Visual Cockpit in your default browser at \`http://localhost:3333\`.
+| Operating System | Quick Start |
+|---|---|
+| **🪟 Windows** | **Double-click** \`start-brain.bat\` *(or run \`npm start\` in your terminal)* |
+| **🍎 macOS / 🐧 Linux** | Run \`sh start-brain.sh\` *(or \`./start-brain.sh\` / \`npm start\`)* in your terminal |
 
-*(If you prefer the command line: simply run \`npm start\`).*
+On startup, the server handles everything automatically:
+1. Starts the high-performance local server with Live Reload support (SSE);
+2. Synchronizes the neural vault and validates governance contracts;
+3. Instantly opens the Visual Cockpit in your default browser at \`http://localhost:3333\`.
 
 > 🌐 **Choosing your language on startup:**  
-> - **English**: run \`npm run lang:en\` (sets default language and swaps documents) or start directly with \`node server.js --en\` (or \`start-brain.bat --en\`).  
-> - **Portuguese**: run \`npm run lang:pt\` or start directly with \`node server.js --pt\` (or \`start-brain.bat --pt\`).  
+> - **English**: run \`npm run lang:en\` (sets default language and swaps documents) or start directly with \`node server.js --en\` (\`start-brain.bat --en\` on Windows / \`sh start-brain.sh --en\` on macOS & Linux).  
+> - **Portuguese**: run \`npm run lang:pt\` or start directly with \`node server.js --pt\` (\`start-brain.bat --pt\` / \`sh start-brain.sh --pt\`).  
 > - **Automatic**: \`npm run lang:auto\` enables automatic detection based on your Operating System locale.  
 > - *(You can also switch anytime via the **PT / EN** toggle button in the Cockpit header)*.
 
@@ -1346,8 +1347,9 @@ Beyond Quickstart Studio, the AI Second Brain web portal provides a complete AI-
 - **🔍 Executive Governance Toolbar**: Real-time Omnisearch (shortcut \`/\`), dynamic filters by Tech Stack, unified Operational Status (SSOT), and Contract Compliance metrics.
 - **✨ Ask the Brain (Global Q&A — \`Ctrl+K\`)**: Hybrid search engine with source citations from ADRs, lessons, and contracts, opening directly in the viewer or zooming to neurons in the 3D Graph.
 - **🧠 AI-Assisted Session Capture**: Capture daily sessions directly from real Git commits with mandatory secret sanitization (\`.env\`, credentials). AI drafts the summary and you approve atomic commits to \`CURRENT_STATE.md\` and \`LESSONS_LEARNED.md\`.
-- **🔌 Multi-Provider AI Gateway (BYOK - Bring Your Own Key)**: Switch seamlessly between **Groq Cloud** (ultra-fast), **OpenAI**, **Anthropic Claude**, **OpenRouter**, and **Local Ollama** (100% offline), with credentials securely stored on your machine.
-- **💻 Native IDE Integration & Prompt Bootstrap**: Launch projects into VS Code, Cursor, or Windows Explorer in 1 click, and copy **pre-warmed Prompt Bootstrap templates** to initialize fresh chat contexts without amnesia.
+- **💚 AI Economy & Consumption Dashboard (Local FinOps · Zero Admin Key)**: Track exact token usage, estimated cost (\`USD ⇄ BRL\`), **🟢 Measured** savings (Persistent Disk Cache + Research Lab file reuse) vs. **🟡 Estimated** savings (0ms JEV Decisions + Surgical Context), quota health (\`TPM\`/\`RPM\`), optional monthly budget alert (80%), and CSV export — 100% local and private (zero prompts stored).
+- **🔌 Multi-Provider AI Gateway (BYOK - Bring Your Own Key)**: Switch seamlessly between **Google Gemini**, **Groq Cloud** (ultra-fast), **OpenAI**, **Anthropic Claude**, **OpenRouter**, and **Local Ollama** (100% offline), with credentials securely stored in \`.env\`, **Deterministic JEV AI Error Triage** (friendly PT/EN diagnostics for credits, quota, context, and smaller models), and **Automatic \`max_tokens\` Downscaling** on free-tier OTPM limits.
+- **💻 Native IDE Integration & Prompt Bootstrap**: Launch projects into VS Code, Cursor, or your system file manager (Explorer, Finder, or Linux) in 1 click, and copy **pre-warmed Prompt Bootstrap templates** to initialize fresh chat contexts without amnesia.
 
 ---
 
@@ -1356,7 +1358,8 @@ Beyond Quickstart Studio, the AI Second Brain web portal provides a complete AI-
 \`\`\`
 AI_SECOND_BRAIN/
 │
-├── start-brain.bat              ← 🟢 1-click startup script (Recommended)
+├── start-brain.bat              ← 🟢 1-click startup script on Windows
+├── start-brain.sh               ← 🟢 Quick startup script on macOS & Linux
 ├── server.js                    ← Local server with SSE and Live Reload
 ├── README.md                    ← Main documentation
 │
@@ -1401,17 +1404,32 @@ AI_SECOND_BRAIN/
 
 | Command | Description |
 |---|---|
-| \`start-brain.bat\` *(or \`npm start\`)* | **Fastest way:** Syncs vault, starts server, and opens Cockpit in browser |
-| \`start-brain.bat --en\` *(or \`--pt\`)* | Starts server directly forcing the selected language (English / Portuguese) |
+| \`npm start\` *(or \`start-brain.bat\` / \`sh start-brain.sh\`)* | **Fastest way:** Syncs vault, starts server, and opens Cockpit in browser (Windows, macOS & Linux) |
+| \`node server.js --en\` *(or \`--pt\`)* | Starts server directly forcing the selected language (English / Portuguese) |
 | \`npm run project:new <name>\` | Creates a new AI-assisted project with governance contracts |
-| \`npm run project:link <name> <path>\` | Links an existing repository on your disk via NTFS junction without file duplication |
-| \`npm run doctor\` *(or \`npm run check\`)* | Runs integrity linter: validates Markdown links, project contracts, and **100% of JS scripts syntax** |
+| \`npm run project:link <name> <path>\` | Links an existing Git repository via NTFS junction (Windows) or symlink (macOS/Linux) without file duplication |
+| \`npm run doctor\` *(or \`npm run check\`)* | Runs integrity linter: validates Markdown links, project contracts, MCP/ACP integrity, and **100% of JS scripts syntax** |
+| \`npm test\` | Runs all automated test suites + MCP/ACP self-tests |
 | \`npm run version:sync\` | Automatically synchronizes \`package.json\` version across HTML UI, apps, and dictionaries |
 | \`npm run scan\` | Forces vault re-scan and updates static snapshot for offline viewing |
 | \`npm run sync:demo\` | Synchronizes Cockpit visual assets and curated vault directly to public demo repository |
 | \`npm run lang:en\` | Sets active language to English and swaps all framework documents to English in <30ms |
 | \`npm run lang:pt\` | Sets active language to Portuguese and synchronizes all framework documents to Portuguese in <30ms |
 | \`npm run lang:auto\` | Restores automatic language detection based on Operating System locale |
+
+---
+
+## 🔌 Universal IDE Integration (Local MCP + ACP Proxy)
+
+AI Second Brain connects directly to your coding IDE with **zero external dependencies**, **zero stored prompts**, and full operation **even when the Cockpit is closed**:
+
+- **Local MCP (\`scripts/brain-mcp.js\`) — Surgical Context & Savings across all IDEs:**
+  - Compatible with **GitHub Copilot (VS Code & Visual Studio Pro)**, **Claude Code**, **Google Antigravity**, **Cursor AI**, **Windsurf**, **Cline / Roo**, and **Universal Standard (\`AGENTS.md\`)**.
+  - 1-click setup via the **\`Connect IDE (MCP)\`** modal inside the **AI Economy & Consumption** dashboard (safe merge preserving other MCP servers and surgical removal with confirmation).
+  - Exposes 6 local tools (\`get_project_context\`, \`search_brain\`, \`get_research_summary\`, \`check_decision_gate\`, \`log_dev_session\`, \`propose_lesson\`) and tracks context queries and token savings in real time via SSE.
+- **Transparent ACP Proxy (\`scripts/brain-acp-proxy.js\`) — Real Coding Tokens & Cost:**
+  - Compatible with open **Agent Client Protocol (ACP)** agents and editors: **Claude Code (ACP)**, **Gemini CLI (ACP)**, **Codex CLI (ACP)**, **Zed Editor**, and **JetBrains IDEs**.
+  - Passively listens to official \`session/update\` (\`usage_update\`) events over \`stdio\` and records **100% of real tokens and real cost** from coding prompts as **\`🟢 Measured\`** usage in the Economy dashboard.
 
 ---
 
@@ -1455,8 +1473,8 @@ AI_SECOND_BRAIN/
 ## Author & License
 
 Created and maintained with dedication by **Alfredo R. Câmara** ([@alfredorcamara](https://github.com/alfredorcamara)).  
-Distributed under the **[FSL-1.1-MIT](LICENSE)** license (*Functional Source License — Source-Available / Fair-Code*).  
-Free for personal use, research, learning, and internal development. For commercial competition or commercial partnerships, refer to [LICENSE](LICENSE) and [CLA](CLA.md).
+Distributed under the **[FSL-1.1-MIT](https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE)** license (*Functional Source License — Source-Available / Fair-Code*).  
+Free for personal use, research, learning, and internal development. For commercial competition or commercial partnerships, refer to [LICENSE](https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE) and [CLA](https://github.com/alfredorcamara/ai-second-brain/blob/main/CLA.md).
 
 <br>
 

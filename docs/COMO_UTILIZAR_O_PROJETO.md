@@ -70,7 +70,7 @@ Quando você for criar um novo produto SaaS, aplicativo, automação ou jogo, vo
 
 ### Método 1: Quickstart Studio no Portal Web (Recomendado)
 
-No portal web (`http://localhost:3000`), clique no botão **`+ Novo Projeto`** no topo da tela. O modal oferece dois caminhos claros de inicialização no **Passo 2**:
+No portal web (`http://localhost:3333`), clique no botão **`+ Novo Projeto`** no topo da tela. O modal oferece dois caminhos claros de inicialização no **Passo 2**:
 
 1. **⚡ Modo Express (50ms)**:
    - Criação instantânea e 100% determinística no disco.

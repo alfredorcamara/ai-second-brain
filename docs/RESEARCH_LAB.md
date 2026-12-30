@@ -96,7 +96,7 @@ A definição de uma pesquisa não é estática. No AI Second Brain, adotamos o 
   - Prévia de decomposição temática com chips luminosos (`knowledge` vs `actionable`)
   - Cards 3D de laboratórios com caixa do Prompt Vivo, contadores e ações rápidas
   - Modal de Prompt Vivo com linha do tempo de versões anteriores (`definitionHistory`)
-  - Integração nativa com Windows Explorer para abrir pastas de pesquisa físicas
+  - Integração nativa com o gerenciador de arquivos do sistema (Explorer, Finder ou Linux) para abrir pastas de pesquisa físicas
   - Correção de layout eliminando qualquer sobreposição do título com o badge `🟢 Ativo`
 - [x] **Etapa 3: Motor de Execução Autônoma e Síntese de Conhecimento** (Concluído em 2026-10-02)
   - Motor de pesquisa autônoma implementado em `scripts/research-engine.js`

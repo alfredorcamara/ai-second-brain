@@ -383,8 +383,8 @@ async function testHttpZeroTrustSurface() {
         });
         assert.strictEqual(openOutsideBat.status, 403, 'External .bat via open-file must be blocked with 403');
 
-        // 7b. Script .bat e .js MESMO DENTRO do cofre (start-brain.bat / server.js) -> 403!
-        for (const internalExecutable of ['start-brain.bat', 'server.js']) {
+        // 7b. Script .bat, .sh e .js MESMO DENTRO do cofre (start-brain.bat / start-brain.sh / server.js) -> 403!
+        for (const internalExecutable of ['start-brain.bat', 'start-brain.sh', 'server.js']) {
             const openInternalExec = await httpRequest({
                 hostname: '127.0.0.1',
                 port,

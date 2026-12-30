@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/alfredorcamara/ai-second-brain/stargazers"><img src="https://img.shields.io/github/stars/alfredorcamara/ai-second-brain?style=for-the-badge&logo=github&color=38bdf8&logoColor=white&label=Deixar%20uma%20Estrela%20%E2%AD%90" alt="GitHub Stars" /></a>
   <a href="https://github.com/alfredorcamara/ai-second-brain/releases"><img src="https://img.shields.io/github/v/tag/alfredorcamara/ai-second-brain?style=for-the-badge&color=8b5cf6" alt="Release" /></a>
-  <a href="https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-10b981?style=for-the-badge" alt="License" /></a>
+  <a href="https://github.com/alfredorcamara/ai-second-brain/blob/main/LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-FSL--1.1--MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -29,20 +29,21 @@
 
 ## ⚡ Como Iniciar o Cockpit do Cérebro
 
-A forma mais simples, rápida e recomendada para inicializar o **AI Second Brain** no seu computador é:
+O **AI Second Brain** funciona nativamente em **Windows, macOS e Linux** (100% Node.js puro, zero dependências externas — requer apenas **Node.js 18+**):
 
-> ### 🟢 Dê 2 cliques no arquivo `start-brain.bat`
-> 
-> Ele faz tudo automaticamente em segundo plano:
-> 1. Inicia o servidor local de alta performance com suporte a Live Reload (SSE);
-> 2. Sincroniza o cofre neural e valida os contratos de governança;
-> 3. Abre instantaneamente o Cockpit Visual no seu navegador padrão em `http://localhost:3333`.
+| Sistema Operacional | Inicialização Rápida |
+|---|---|
+| **🪟 Windows** | Dê **2 cliques** em `start-brain.bat` *(ou execute `npm start` no terminal)* |
+| **🍎 macOS / 🐧 Linux** | Execute `sh start-brain.sh` *(ou `./start-brain.sh` / `npm start`)* no terminal |
 
-*(Se você prefere o terminal: basta executar `npm start`).*
+Ao iniciar, o servidor faz tudo automaticamente:
+1. Inicia o servidor local de alta performance com suporte a Live Reload (SSE);
+2. Sincroniza o cofre neural e valida os contratos de governança;
+3. Abre instantaneamente o Cockpit Visual no seu navegador padrão em `http://localhost:3333`.
 
 > 🌐 **Escolhendo o idioma na inicialização:**  
-> - **Português**: execute `npm run lang:pt` ou inicie direto com `node server.js --pt` (ou `start-brain.bat --pt`).  
-> - **Inglês**: execute `npm run lang:en` (define o idioma e sincroniza os documentos) ou inicie direto com `node server.js --en` (ou `start-brain.bat --en`).  
+> - **Português**: execute `npm run lang:pt` ou inicie direto com `node server.js --pt` (`start-brain.bat --pt` no Windows / `sh start-brain.sh --pt` no macOS e Linux).  
+> - **Inglês**: execute `npm run lang:en` (define o idioma e sincroniza os documentos) ou inicie direto com `node server.js --en` (`start-brain.bat --en` / `sh start-brain.sh --en`).  
 > - **Automático**: `npm run lang:auto` detecta o idioma nativo do seu sistema operacional.  
 > - *(Você também pode alternar a qualquer momento pelo botão **PT / EN** no cabeçalho do Cockpit)*.
 
@@ -115,7 +116,7 @@ Além do Quickstart Studio, o portal web do AI Second Brain oferece uma suíte c
 - **🧠 Session Capture Assistido por IA**: Registre a sessão do dia a partir dos commits reais do Git com higienização mandatória de segredos (`.env`, tokens). A IA gera o rascunho (Draft) e você aprova a gravação atômica (Commit) no `CURRENT_STATE.md` e `LESSONS_LEARNED.md`.
 - **💚 Painel de Economia & Consumo de IA (FinOps Local · Zero Admin Key)**: Acompanhe consumo exato de tokens, custo estimado (`USD ⇄ BRL`), economia **🟢 Medida** (Cache persistente em disco + Reaproveitamento no Research Lab) vs. **🟡 Estimada** (Decisões JEV em 0ms + Contexto cirúrgico), saúde da cota (`TPM`/`RPM`), alerta opcional de orçamento mensal (80%) e exportação CSV — 100% local e privado (zero prompts gravados).
 - **🔌 AI Gateway Multi-Provedor (BYOK - Bring Your Own Key)**: Alterne livremente entre **Google Gemini**, **Groq Cloud** (ultra veloz), **OpenAI**, **Anthropic Claude**, **OpenRouter** e **Ollama Local** (100% offline), com credenciais seguras no `.env`, **Triagem Determinística de Erros via Motor JEV** (mensagens amigáveis PT/EN para créditos, cota, contexto e modelos menores) e **Auto-ajuste automático de `max_tokens`** em planos gratuitos.
-- **💻 Conexão Nativa com IDEs & Prompt Bootstrap**: Abra projetos diretamente no VS Code, Cursor ou Explorador do Windows em 1 clique, e copie o **Prompt Bootstrap pré-aquecido** para iniciar sessões em novas janelas de chat sem amnésia.
+- **💻 Conexão Nativa com IDEs & Prompt Bootstrap**: Abra projetos diretamente no VS Code, Cursor ou gerenciador de arquivos do sistema (Explorer, Finder ou Linux) em 1 clique, e copie o **Prompt Bootstrap pré-aquecido** para iniciar sessões em novas janelas de chat sem amnésia.
 
 ---
 
@@ -124,7 +125,8 @@ Além do Quickstart Studio, o portal web do AI Second Brain oferece uma suíte c
 ```
 AI_SECOND_BRAIN/
 │
-├── start-brain.bat              ← 🟢 Inicializador rápido em 1 clique (Recomendado)
+├── start-brain.bat              ← 🟢 Inicializador rápido no Windows (1 clique)
+├── start-brain.sh               ← 🟢 Inicializador rápido no macOS e Linux
 ├── server.js                    ← Servidor local com SSE e Live Reload
 ├── README.md                    ← Documentação principal
 │
@@ -169,10 +171,10 @@ AI_SECOND_BRAIN/
 
 | Comando | Descrição |
 |---|---|
-| `start-brain.bat` *(ou `npm start`)* | **Forma mais rápida:** Sincroniza o cofre, inicia o servidor e abre o Cockpit no navegador |
-| `start-brain.bat --en` *(ou `--pt`)* | Inicia o servidor diretamente forçando o idioma selecionado (English / Português) |
+| `npm start` *(ou `start-brain.bat` / `sh start-brain.sh`)* | **Forma mais rápida:** Sincroniza o cofre, inicia o servidor e abre o Cockpit no navegador (Windows, macOS e Linux) |
+| `node server.js --en` *(ou `--pt`)* | Inicia o servidor diretamente forçando o idioma selecionado (English / Português) |
 | `npm run project:new <nome>` | Cria um novo projeto assistido por IA com contratos de governança |
-| `npm run project:link <nome> <caminho>` | Vincula um repositório Git existente no seu PC via junção NTFS sem duplicar arquivos |
+| `npm run project:link <nome> <caminho>` | Vincula um repositório Git existente via junção NTFS (Windows) ou symlink (macOS/Linux) sem duplicar arquivos |
 | `npm run doctor` *(ou `npm run check`)* | Executa o linter de integridade: valida links Markdown, contratos de projetos, integridade MCP/ACP e **sintaxe de 100% dos scripts JS** |
 | `npm test` | Executa todas as suítes automatizadas (`test-ai-error-jev`, `test-usage-ledger`, `test-brain-mcp`, `test-brain-acp`) + self-tests MCP/ACP |
 | `npm run version:sync` | Sincroniza automaticamente a versão do `package.json` em todas as interfaces HTML, apps e dicionários |
@@ -191,7 +193,7 @@ O AI Second Brain conecta-se diretamente à sua IDE de codificação com **zero 
 - **MCP Local (`scripts/brain-mcp.js`) — Contexto Cirúrgico & Economia em todas as IDEs:**
   - Compatível com **GitHub Copilot (VS Code & Visual Studio Pro)**, **Claude Code**, **Google Antigravity**, **Cursor AI**, **Windsurf**, **Cline / Roo** e **Padrão Universal (`AGENTS.md`)**.
   - Configuração em 1 clique pelo modal **`Conectar IDE (MCP)`** dentro do painel **Economia & Consumo de IA** (mesclagem segura que preserva outros servidores MCP e remoção cirúrgica com confirmação).
-  - Expõe 5 tools locais (`get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate`, `log_dev_session`) e contabiliza consultas e economia de contexto em tempo real via SSE.
+  - Expõe 6 tools locais (`get_project_context`, `search_brain`, `get_research_summary`, `check_decision_gate`, `log_dev_session`, `propose_lesson`) e contabiliza consultas e economia de contexto em tempo real via SSE.
 - **Proxy ACP Transparente (`scripts/brain-acp-proxy.js`) — Tokens & Custo Reais de Codificação:**
   - Compatível com agentes e editores do padrão aberto **Agent Client Protocol (ACP)**: **Claude Code (ACP)**, **Gemini CLI (ACP)**, **Codex CLI (ACP)**, **Zed Editor** e **JetBrains IDEs**.
   - Escuta passivamente os eventos oficiais `session/update` (`usage_update`) sobre `stdio` e registra **100% dos tokens reais e custo real** de qualquer prompt de codificação como consumo **`🟢 Medido`** no painel de Economia.

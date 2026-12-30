@@ -1,0 +1,66 @@
+name: Cross-Platform CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }} · Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '18'
+          - os: ubuntu-latest
+            node: '20'
+          - os: ubuntu-latest
+            node: '22'
+          - os: macos-latest
+            node: '20'
+          - os: windows-latest
+            node: '20'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Validate POSIX launcher permissions & syntax (Linux & macOS)
+        if: runner.os != 'Windows'
+        run: |
+          test -x start-brain.sh
+          sh -n start-brain.sh
+
+      - name: Run Governance Doctor (PT)
+        run: npm run doctor
+
+      - name: Switch Workspace Language to English (EN)
+        if: matrix.node == '20'
+        run: npm run lang:en
+
+      - name: Run Governance Doctor (EN)
+        if: matrix.node == '20'
+        run: npm run doctor
+
+      - name: Restore Workspace Language to Portuguese (PT)
+        if: matrix.node == '20'
+        run: npm run lang:pt
+
+      - name: Run Automated Test Suite
+        run: npm test
